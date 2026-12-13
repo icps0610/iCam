@@ -189,7 +189,7 @@ details[open] summary{margin-bottom:10px}
             <input type="range" data-k="score" min="0.3" max="0.95" step="0.05">
           </label>
           <label class="field full only-person">判定點
-            <select data-k="point">
+            <select data-k="judge">
               <option value="foot">腳點（框底部中點）</option>
               <option value="center">框中心</option>
               <option value="overlap">框與警示區有重疊</option>
@@ -308,7 +308,7 @@ function bboxHitsPoly(b, poly){
 }
 
 /* ---------- 狀態 ---------- */
-const DEF = { trigger:'motion', pix:25, area:1, score:0.5, point:'foot', dwell:1, post:5, max:60, cool:10, autoTg:true, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
+const DEF = { trigger:'motion', pix:25, area:1, score:0.5, judge:'overlap', dwell:1, post:5, max:60, cool:10, autoTg:true, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
 const S  = Object.assign({}, DEF, load('pz.settings', {}));
 const TG = Object.assign({ token:'', chat:'' }, load('pz.tg', {}));
 const FULL = { id:'__full', name:'全畫面', full:true, pts:[[0,0],[1,0],[1,1],[0,1]] };   // 未設定警示區時，整個畫面視為警示區
@@ -812,8 +812,8 @@ function personHits(W, H){
       const poly = z.pts.map(p => [p[0]*W, p[1]*H]);
       let hit;
       if (z.full) hit = true;
-      else if (S.point === 'foot') hit = pointInPoly([d.x + d.w/2, d.y + d.h], poly);
-      else if (S.point === 'center') hit = pointInPoly([d.x + d.w/2, d.y + d.h/2], poly);
+      else if (S.judge === 'foot') hit = pointInPoly([d.x + d.w/2, d.y + d.h], poly);
+      else if (S.judge === 'center') hit = pointInPoly([d.x + d.w/2, d.y + d.h/2], poly);
       else hit = bboxHitsPoly(d, poly);
       if (hit){ d.hit = true; hitNames.add(z.name); activeZones.add(z.id); }
     }
@@ -1248,7 +1248,7 @@ function drawOverlay(now){
     ctx.fillStyle = c; ctx.fillRect(lx, ly, tw, lh);
     ctx.fillStyle = '#04120c'; ctx.fillText(label, lx + lab * 0.35, ly + lh / 2);
     ctx.restore();
-    if (isP && S.point === 'foot'){ ctx.fillStyle = c; ctx.beginPath(); ctx.arc(d.x + d.w/2, d.y + d.h, 7*k, 0, 7); ctx.fill(); }
+    if (isP && S.judge === 'foot'){ ctx.fillStyle = c; ctx.beginPath(); ctx.arc(d.x + d.w/2, d.y + d.h, 7*k, 0, 7); ctx.fill(); }
   }
   // 時間戳記與錄影標示（右下角，字型大小同物體標籤）
   const rec = ev.state === 'recording' || ev.state === 'pending' || !!cont;
