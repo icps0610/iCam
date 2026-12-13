@@ -17,6 +17,9 @@ body{background:var(--bg);color:var(--text);font:14px/1.5 "Noto Sans TC","Micros
 .stage{position:relative;display:flex;align-items:center;justify-content:center;padding:0;background:#000;min-width:0;min-height:0;overflow:hidden}
 #canvas{display:block;background:#000;touch-action:manipulation}
 #canvas.drawing{cursor:crosshair}
+.view{position:relative}
+/* 只顯示在畫面上、不會錄進影片與 GIF 的圖層（繪製中的警示區、紅色閃框） */
+#layer{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
 .toolbar{position:absolute;top:12px;right:12px;z-index:2;display:flex;gap:6px;align-items:center;flex-wrap:nowrap;white-space:nowrap;justify-content:flex-end;max-width:calc(100% - 96px);padding:6px;border-radius:10px;background:rgba(13,17,23,.72);backdrop-filter:blur(6px);opacity:.88}
 .toolbar:hover{opacity:1}
 /* 左上角：狀態球（綠＝啟動、紅＝未啟動）與全螢幕切換 */
@@ -81,7 +84,6 @@ details[open] summary{margin-bottom:10px}
 #log{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--muted);background:#0f141b;border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 #log .err{color:var(--bad)}
 #log .ok{color:var(--ok)}
-.pick{display:flex;flex-wrap:wrap;gap:6px}
 .status-ok{color:var(--ok)} .status-err{color:var(--bad)} .status-run{color:var(--warn)}
 @media (max-width:900px){
   .app{grid-template-columns:1fr;height:auto}
@@ -94,7 +96,10 @@ details[open] summary{margin-bottom:10px}
 <body>
 <div class="app">
   <main class="stage" id="stage">
-    <canvas id="canvas" width="1280" height="720"></canvas>
+    <div class="view">
+      <canvas id="canvas" width="1280" height="720"></canvas>
+      <canvas id="layer" width="1280" height="720" aria-hidden="true"></canvas>
+    </div>
     <div class="corner" id="corner">
       <span id="dot" class="dot" role="status" title="未啟動" aria-label="未啟動"></span>
       <button id="btnFs" class="iconbtn" type="button" title="全螢幕" aria-label="全螢幕">
@@ -104,7 +109,6 @@ details[open] summary{margin-bottom:10px}
     </div>
     <div class="toolbar">
       <button id="btnCam" class="btn sm primary">啟動鏡頭</button>
-      <button id="btnTab" class="btn sm" title="以瀏覽器分頁畫面作為影像來源（例如 YouTube 直播）">擷取分頁</button>
       <button id="btnMon" class="btn sm" disabled>開始監控</button>
       <button id="btnSet" class="btn sm">設定</button>
     </div>
@@ -122,11 +126,13 @@ details[open] summary{margin-bottom:10px}
       <label class="field">鏡頭
         <select id="cam"><option value="">預設鏡頭</option></select>
       </label>
+      <button id="btnRot" class="btn" type="button" disabled title="啟動鏡頭後可使用">↺ 向左旋轉 90°（目前 0°）</button>
       <label class="field">音源
         <select id="mic"><option value="auto">跟隨影像（webcam 麥克風／分頁聲音）</option><option value="none">不錄音</option></select>
       </label>
       <p class="hint">音源預設跟隨影像：鏡頭用同一支 webcam 的麥克風（找不到時用系統預設，手機通常是內建麥克風），擷取分頁用分頁聲音。</p>
-      <p class="hint">啟動鏡頭、擷取分頁、開始監控在畫面右上角。需在 HTTPS 或 localhost 開啟。監控期間請保持此分頁在前景，分頁被切到背景時瀏覽器會暫停偵測與錄影。</p>
+      <p class="hint">啟動鏡頭、開始監控在畫面右上角。需在 HTTPS 或 localhost 開啟。監控期間請保持此分頁在前景，分頁被切到背景時瀏覽器會暫停偵測與錄影。</p>
+      <button id="btnTab" class="btn" title="以瀏覽器分頁畫面作為影像來源（例如 YouTube 直播）">擷取分頁</button>
       <p class="hint">擷取分頁（桌面版 Chrome / Edge）：直播請開在另一個視窗，選取該分頁後，在直播分頁按 F（YouTube 全螢幕）讓畫面只剩影片，並讓 iCam 視窗保持可見。</p>
     </section>
 
@@ -138,7 +144,7 @@ details[open] summary{margin-bottom:10px}
         <button id="btnCancel" class="btn" hidden>取消</button>
       </div>
       <p class="hint" id="drawHint">按「繪製警示區」後，在畫面上依序點選多邊形頂點。</p>
-      <p class="hint">警示區內畫面有變化就會觸發錄影（可在參數的「觸發條件」改成「有人進入」）。未設定任何警示區時，整個畫面都是警示區。物體名稱只做標示。</p>
+      <p class="hint">「移動錄影」：警示區內偵測到移動就會錄影（可在參數的「觸發條件」改成「有人進入」）。未設定任何警示區時，整個畫面都是警示區。物體名稱只做標示。</p>
       <ul id="zoneList" class="list"></ul>
     </section>
 
@@ -147,7 +153,7 @@ details[open] summary{margin-bottom:10px}
         <div class="grid2">
           <label class="field full">觸發條件
             <select data-k="trigger">
-              <option value="motion">畫面有變化</option>
+              <option value="motion">移動錄影</option>
               <option value="person">有人進入</option>
             </select>
           </label>
@@ -180,25 +186,16 @@ details[open] summary{margin-bottom:10px}
             <input type="number" data-k="cool" min="0" step="1">
           </label>
         </div>
-      <label class="check"><input type="checkbox" data-k="autoTg"> 偵測到時自動傳送 Telegram</label>
-      <label class="field">傳送內容
-        <select data-k="tgSend">
-          <option value="gif">GIF（觸發起 5 秒，拍完就傳，無聲音）</option>
-          <option value="video">影片（錄影結束後傳）</option>
-          <option value="both">GIF 和影片都傳</option>
-        </select>
-      </label>
+      <label class="check"><input type="checkbox" data-k="autoTg"> 偵測到時自動傳 GIF 到 Telegram（前 5 秒）</label>
     </section>
 
     <section>
       <h2>Telegram</h2>
       <input id="tgToken" type="password" placeholder="Bot Token（BotFather 取得）" autocomplete="off" spellcheck="false">
-      <input id="tgChat" type="text" placeholder="Chat ID（使用者的數字 ID）" autocomplete="off" spellcheck="false">
       <div class="row">
-        <button id="btnChat" class="btn">取得 Chat ID</button>
+        <input id="tgChat" type="text" placeholder="Chat ID（數字 ID）" autocomplete="off" spellcheck="false">
         <button id="btnTest" class="btn">傳送測試</button>
       </div>
-      <div id="chatPick" class="pick"></div>
       <p class="hint">Token 只存在這台電腦的瀏覽器（localStorage），不要把它寫進程式碼或上傳到公開儲存庫。對方須先對你的 Bot 按過 Start，Bot 才能傳訊息給他。</p>
     </section>
 
@@ -283,7 +280,7 @@ function bboxHitsPoly(b, poly){
 }
 
 /* ---------- 狀態 ---------- */
-const DEF = { trigger:'motion', pix:25, area:1, score:0.5, point:'foot', dwell:1, post:5, max:60, cool:10, autoTg:true, tgSend:'gif' };
+const DEF = { trigger:'motion', pix:25, area:1, score:0.5, point:'foot', dwell:1, post:5, max:60, cool:10, autoTg:true };
 const S  = Object.assign({}, DEF, load('pz.settings', {}));
 const TG = Object.assign({ token:'', chat:'' }, load('pz.tg', {}));
 const FULL = { id:'__full', name:'全畫面', full:true, pts:[[0,0],[1,0],[1,1],[0,1]] };   // 未設定警示區時，整個畫面視為警示區
@@ -296,6 +293,7 @@ let audioStream = null, audioSeq = 0;       // 麥克風串流（分頁聲音直
 let micSel = load('pz.mic', 'auto');        // 音源：'auto' 跟隨影像、'none' 不錄音、其他為麥克風 deviceId
 const RAW_AUDIO = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };   // 監控用途：保留環境聲
 let monitoring = false, wakeLock = null;
+let rot = load('pz.rot', 0);                 // 鏡頭畫面逆時針旋轉角度：0、90、180、270
 let dets = [], activeZones = new Set(), lastDetect = 0;
 let clips = [], clipSeq = 0;
 const ev = { state:'idle', enteredAt:0, lastIn:0, rec:null, gif:null, zoneNames:new Set(), cooldownUntil:0 };
@@ -477,6 +475,42 @@ $('mic').addEventListener('change', async () => {
 });
 refreshMics();
 
+/* ---------- 畫面旋轉（僅鏡頭，分頁擷取不旋轉） ---------- */
+const viewRot = () => source === 'cam' ? rot : 0;
+// 旋轉後的影像尺寸
+function viewSize(){
+  const w = video.videoWidth, h = video.videoHeight;
+  return viewRot() % 180 ? [h, w] : [w, h];
+}
+// 將 video 依旋轉角度畫滿 W×H 的畫布
+function drawVideo(c, W, H){
+  const r = viewRot();
+  if (!r){ c.drawImage(video, 0, 0, W, H); return; }
+  const [dw, dh] = r % 180 ? [H, W] : [W, H];
+  c.save();
+  c.translate(W/2, H/2);
+  c.rotate(-r * Math.PI / 180);
+  c.drawImage(video, -dw/2, -dh/2, dw, dh);
+  c.restore();
+}
+function rotateLeft(){
+  if (source !== 'cam') return;
+  // 錄影與 GIF 的尺寸固定，旋轉前先收尾
+  if (ev.state === 'recording') finishRec();
+  else if (ev.state === 'pending'){ cancelRec(); ev.state = 'idle'; }
+  endGifJobs();
+  rot = (rot + 90) % 360; save('pz.rot', rot);
+  const turn = ([x, y]) => [y, 1 - x];        // 警示區跟著畫面一起逆時針轉
+  zones.forEach(z => { z.pts = z.pts.map(turn); });
+  if (drawing) drawing = drawing.map(turn);
+  mouse = null;
+  save('pz.zones.v1', zones); renderZones();
+  dets = []; activeZones = new Set();
+  mo.prev = null; mo.key = '';
+  syncSourceUi(); setPill();
+  log(`鏡頭畫面已向左旋轉，目前 ${rot}°`, 'ok');
+}
+
 const SRC_NAME = { cam:'鏡頭', tab:'分頁擷取' };
 // 手機瀏覽器不支援分頁擷取（部分 Android 仍有 getDisplayMedia 但呼叫會失敗）
 const isPhone = navigator.userAgentData?.mobile ?? /Android.+Mobile|iPhone|iPod/i.test(navigator.userAgent);
@@ -485,6 +519,8 @@ const canCapture = !isPhone && !!navigator.mediaDevices?.getDisplayMedia;
 function syncSourceUi(){
   $('btnCam').textContent = source === 'cam' ? '停止鏡頭' : '啟動鏡頭';
   $('btnTab').textContent = source === 'tab' ? '停止擷取' : '擷取分頁';
+  $('btnRot').disabled = source !== 'cam';
+  $('btnRot').textContent = `↺ 向左旋轉 90°（目前 ${rot}°）`;
 }
 function setBusy(on){
   $('btnCam').disabled = on;
@@ -512,7 +548,7 @@ async function useStream(s, kind){
   $('btnMon').disabled = true;
   await Promise.all([
     setupAudio(),
-    ensureDetector().catch(e => log('物體辨識模型載入失敗（' + (e.message || e) + '），仍可使用畫面變化偵測，但不顯示物體名稱', 'err'))
+    ensureDetector().catch(e => log('物體辨識模型載入失敗（' + (e.message || e) + '），仍可使用移動錄影，但不顯示物體名稱', 'err'))
   ]);
   if (stream === s) $('btnMon').disabled = false;   // 載入期間來源可能已停止
 }
@@ -571,6 +607,7 @@ function stopSource(){
 $('btnCam').addEventListener('click', () => source === 'cam' ? stopSource() : startCamera());
 $('btnTab').addEventListener('click', () => source === 'tab' ? stopSource() : startTab());
 $('cam').addEventListener('change', () => { if (source === 'cam') startCamera(); });
+$('btnRot').addEventListener('click', rotateLeft);
 if (!canCapture) $('btnTab').hidden = true;   // 不支援就不顯示，避免佔用工具列空間
 
 /* ---------- 偵測模型 ---------- */
@@ -590,7 +627,7 @@ async function ensureDetector(){
 /* ---------- 監控 ---------- */
 async function startMonitor(){
   if (!stream) return;
-  mo.prev = null; mo.bbox = null;
+  mo.prev = null;
   monitoring = true;
   ev.state = 'idle'; ev.cooldownUntil = 0;
   $('btnMon').textContent = '停止監控';
@@ -598,14 +635,14 @@ async function startMonitor(){
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   log(`開始監控（警示區 ${zones.length} 個）`, 'ok');
   if (!zones.length) log('未設定警示區：整個畫面視為警示區');
-  if (S.tgSend !== 'video') loadGifLib().catch(e => log('GIF 模組載入失敗（' + (e.message || e) + '）', 'err'));
+  loadGifLib().catch(e => log('GIF 模組載入失敗（' + (e.message || e) + '）', 'err'));
   setPill();
 }
 function stopMonitor(){
   if (!monitoring) return;
   if (ev.state === 'recording') finishRec(); else if (ev.state === 'pending') cancelRec();
-  gifJobs.forEach(job => { if (job.confirmed){ job.ready = true; flushGif(job); } else gifJobs.delete(job); });
-  monitoring = false; dets = []; activeZones = new Set(); mo.prev = null; mo.bbox = null; ev.state = 'idle';
+  endGifJobs();
+  monitoring = false; dets = []; activeZones = new Set(); mo.prev = null; ev.state = 'idle';
   $('btnMon').textContent = '開始監控';
   $('btnMon').classList.remove('danger');
   try { wakeLock?.release(); } catch {} wakeLock = null;
@@ -622,7 +659,7 @@ document.addEventListener('visibilitychange', async () => {
 const MW = 160;                                   // 變化偵測用的縮圖寬度
 const mc = document.createElement('canvas');
 const mctx = mc.getContext('2d', { willReadFrequently: true });
-const mo = { prev:null, key:'', masks:[], bbox:null, ratio:0 };
+const mo = { prev:null, key:'', masks:[], ratio:0 };
 
 function buildMasks(W, H){
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
@@ -641,34 +678,26 @@ function buildMasks(W, H){
   });
 }
 function motionHits(){
-  const hit = new Set(); activeZones = new Set(); mo.bbox = null; mo.ratio = 0;
-  const vw = video.videoWidth, vh = video.videoHeight;
+  const hit = new Set(); activeZones = new Set(); mo.ratio = 0;
+  const [vw, vh] = viewSize();
   if (!vw || !vh) return hit;
   const W = MW, H = Math.max(1, Math.round(MW * vh / vw));
   if (mc.width !== W || mc.height !== H){ mc.width = W; mc.height = H; mo.prev = null; }
-  mctx.drawImage(video, 0, 0, W, H);                 // 取自 video（不含畫面上的標示與時間戳記）
+  drawVideo(mctx, W, H);                             // 取自 video（不含畫面上的標示與時間戳記）
   const d = mctx.getImageData(0, 0, W, H).data, N = W * H, cur = new Uint8Array(N);
   for (let i = 0, j = 0; i < N; i++, j += 4) cur[i] = (d[j]*77 + d[j+1]*150 + d[j+2]*29) >> 8;
   const key = (zones.length ? zones.map(z => z.id).join(',') : 'full') + '|' + W + 'x' + H;
   if (mo.key !== key){ mo.key = key; mo.masks = buildMasks(W, H); }
   const prev = mo.prev; mo.prev = cur;
   if (!prev) return hit;
-  let x0 = W, y0 = H, x1 = -1, y1 = -1;
   for (const { z, m, n } of mo.masks){
     if (!n) continue;
-    let c = 0, zx0 = W, zy0 = H, zx1 = -1, zy1 = -1;
-    for (let i = 0; i < N; i++){
-      if (m[i] && Math.abs(cur[i] - prev[i]) >= S.pix){
-        c++; const x = i % W, y = (i / W) | 0;
-        if (x < zx0) zx0 = x; if (x > zx1) zx1 = x; if (y < zy0) zy0 = y; if (y > zy1) zy1 = y;
-      }
-    }
+    let c = 0;
+    for (let i = 0; i < N; i++) if (m[i] && Math.abs(cur[i] - prev[i]) >= S.pix) c++;
     if (c >= Math.max(4, n * S.area / 100)){
       hit.add(z.name); activeZones.add(z.id); mo.ratio = Math.max(mo.ratio, c / n);
-      if (zx0 < x0) x0 = zx0; if (zy0 < y0) y0 = zy0; if (zx1 > x1) x1 = zx1; if (zy1 > y1) y1 = zy1;
     }
   }
-  if (x1 >= 0) mo.bbox = { x0, y0, x1, y1, W, H };
   return hit;
 }
 
@@ -690,6 +719,13 @@ function personHits(W, H){
   return hitNames;
 }
 
+const dc = document.createElement('canvas'), dctx = dc.getContext('2d');   // 旋轉後的辨識用影格
+function detectSource(W, H){
+  if (!viewRot()) return video;
+  if (dc.width !== W || dc.height !== H){ dc.width = W; dc.height = H; }
+  drawVideo(dctx, W, H);
+  return dc;
+}
 function runDetect(now){
   lastDetect = now;
   const W = canvas.width, H = canvas.height;
@@ -697,9 +733,10 @@ function runDetect(now){
   dets = [];
   if (detector){
     let res = null;
-    try { res = detector.detectForVideo(video, now); } catch (e) { log('偵測錯誤：' + (e.message || e), 'err'); }
+    const src = detectSource(W, H);
+    try { res = detector.detectForVideo(src, now); } catch (e) { log('偵測錯誤：' + (e.message || e), 'err'); }
     if (res){
-      const vw = video.videoWidth || W, vh = video.videoHeight || H;
+      const vw = src.videoWidth || src.width || W, vh = src.videoHeight || src.height || H;
       const sx = W / vw, sy = H / vh;
       dets = res.detections
         .filter(d => d.categories[0] && d.categories[0].score >= S.score && d.categories[0].categoryName !== '???')
@@ -735,7 +772,7 @@ function updateEvent(hitNames, now){
 function confirmEvent(){
   ev.state = 'recording';
   if (ev.gif){ ev.gif.confirmed = true; ev.gif.zones = [...ev.zoneNames]; flushGif(ev.gif); }
-  log(S.trigger === 'person' ? `警示：有人進入 ${[...ev.zoneNames].join('、')}，開始錄影` : `警示：${[...ev.zoneNames].join('、')} 畫面有變化，開始錄影`, 'err');
+  log(S.trigger === 'person' ? `警示：有人進入 ${[...ev.zoneNames].join('、')}，開始錄影` : `警示：${[...ev.zoneNames].join('、')} 移動錄影，開始錄影`, 'err');
 }
 
 /* ---------- 錄影 ---------- */
@@ -759,7 +796,7 @@ function startRec(){
     rec.onstop = () => onRecStop(r);
     rec.start(1000);
     ev.rec = r;
-    ev.gif = startGif(r.t0, r.date);
+    r.gif = ev.gif = startGif(r.t0, r.date);
     return true;
   } catch (e) { log('無法開始錄影：' + (e.message || e), 'err'); return false; }
 }
@@ -784,11 +821,10 @@ function onRecStop(r){
   const clip = {
     id: ++clipSeq, name: `alert_${fmtStamp(r.date)}.${type.includes('mp4') ? 'mp4' : 'webm'}`,
     blob, url: URL.createObjectURL(blob), mime: type, dur: (r.tEnd - r.t0) / 1000, size: blob.size,
-    date: r.date, zones: r.zones, w: r.w, h: r.h, trig: r.trig, audio: r.audio, status: '', cls: ''
+    date: r.date, zones: r.zones, w: r.w, h: r.h, trig: r.trig, audio: r.audio, gif: r.gif
   };
   addClip(clip);
   log(`錄影完成：${clip.name}（${clip.dur.toFixed(1)} 秒，${fmtSize(clip.size)}）`, 'ok');
-  if (S.autoTg && (S.tgSend !== 'gif' || gifFailed)) sendClip(clip, true);   // GIF 做不出來時改傳影片
 }
 function addClip(clip){
   clips.unshift(clip);
@@ -798,13 +834,12 @@ function addClip(clip){
 
 /* ---------- GIF（觸發起 5 秒） ---------- */
 const gifJobs = new Set();
-let gifLib = null, gifFailed = false;
-const loadGifLib = () => gifLib ||= import(GIFENC_URL).catch(e => { gifLib = null; gifFailed = true; throw e; });
+let gifLib = null;
+const loadGifLib = () => gifLib ||= import(GIFENC_URL).catch(e => { gifLib = null; throw e; });
 function startGif(t0, date){
-  if (S.tgSend === 'video') return null;
   const w = Math.min(GIF_W, canvas.width), h = Math.round(canvas.height * w / canvas.width);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const job = { w, h, ctx:c.getContext('2d', { willReadFrequently:true }), frames:[], t0, next:t0, date, zones:[], trig:S.trigger, confirmed:false, ready:false };
+  const job = { w, h, ctx:c.getContext('2d', { willReadFrequently:true }), frames:[], t0, next:t0, date, zones:[], trig:S.trigger, confirmed:false, ready:false, blob:null, status:'', cls:'' };
   gifJobs.add(job);
   return job;
 }
@@ -818,6 +853,9 @@ function captureGif(now){                       // 畫完標示後擷取，GIF �
     job.next += 1000 / GIF_FPS;
     if (job.next < now) job.next = now + 1000 / GIF_FPS;
   }
+}
+function endGifJobs(){
+  gifJobs.forEach(job => { if (job.confirmed){ job.ready = true; flushGif(job); } else gifJobs.delete(job); });
 }
 function flushGif(job){
   if (!job.ready || !job.confirmed || !gifJobs.delete(job)) return;
@@ -836,19 +874,17 @@ async function makeGif(job){
       await new Promise(r => setTimeout(r));    // 讓出主執行緒，偵測與錄影不中斷
     }
     gif.finish();
-    const blob = new Blob([gif.bytes()], { type:'image/gif' });
-    const clip = {
-      id: ++clipSeq, name: `alert_${fmtStamp(job.date)}.gif`, blob, url: URL.createObjectURL(blob), mime: 'image/gif',
-      dur: (fr[fr.length-1].t - fr[0].t) / 1000 + 1 / GIF_FPS, size: blob.size,
-      date: job.date, zones: job.zones, w: job.w, h: job.h, trig: job.trig, audio: false, status: '', cls: ''
-    };
-    gifFailed = false;
-    addClip(clip);
-    log(`GIF 完成：${clip.name}（${fr.length} 張，${fmtSize(clip.size)}）`, 'ok');
-    if (S.autoTg) sendClip(clip, true);
+    job.blob = new Blob([gif.bytes()], { type:'image/gif' });
+    job.name = `alert_${fmtStamp(job.date)}.gif`;
+    job.dur = (fr[fr.length-1].t - fr[0].t) / 1000 + 1 / GIF_FPS;
+    log(`GIF 完成：${job.name}（${fr.length} 張，${fmtSize(job.blob.size)}）`, 'ok');
+    renderClips();
+    if (S.autoTg) sendGif(job, true);
   } catch (e) {
-    gifFailed = true;
-    log('GIF 製作失敗：' + (e.message || e) + '，改傳影片', 'err');
+    job.status = 'GIF 製作失敗'; job.cls = 'status-err'; renderClips();
+    log('GIF 製作失敗：' + (e.message || e), 'err');
+  } finally {
+    job.frames = []; job.ctx = null;           // 釋放影格記憶體
   }
 }
 function downloadClip(clip){
@@ -870,64 +906,35 @@ async function tgCall(method, body){
   if (!j.ok) throw new Error(j.description || ('HTTP ' + res.status));
   return j.result;
 }
-async function sendClip(clip, auto=false){
+async function sendGif(job, auto=false){
+  const mark = (status, cls) => { job.status = status; job.cls = cls; renderClips(); };
   if (!TG.token || !TG.chat){
     log(auto ? '未設定 Telegram Token / Chat ID，略過傳送' : '請先填入 Telegram Token 與 Chat ID', auto ? '' : 'err');
     return;
   }
-  if (clip.size > TG_MAX){
-    clip.status = '超過 Telegram 50 MB 上限'; clip.cls = 'status-err'; renderClips();
-    log(`${clip.name} 超過 50 MB，無法透過 Bot 傳送`, 'err'); return;
+  if (job.blob.size > TG_MAX){
+    mark('超過 Telegram 50 MB 上限', 'status-err');
+    log(`${job.name} 超過 50 MB，無法透過 Bot 傳送`, 'err'); return;
   }
-  clip.status = '傳送中…'; clip.cls = 'status-run'; renderClips();
+  mark('GIF 傳送中…', 'status-run');
   try {
-    const isMp4 = clip.mime.includes('mp4'), isGif = clip.mime === 'image/gif';
     const f = new FormData();
     f.append('chat_id', TG.chat);
-    f.append('caption', `⚠️ 警示區${clip.trig === 'person' ? '偵測到人' : '畫面有變化'}\n區域：${clip.zones.join('、') || '-'}\n時間：${fmtTime(clip.date)}\n長度：${clip.dur.toFixed(0)} 秒`);
-    const file = new File([clip.blob], clip.name, { type: clip.mime.split(';')[0] });
-    let method;
-    if (isGif){
-      f.append('animation', file); f.append('width', clip.w); f.append('height', clip.h);
-      method = 'sendAnimation';
-    } else if (isMp4){
-      f.append('video', file); f.append('supports_streaming', 'true');
-      f.append('width', clip.w); f.append('height', clip.h); f.append('duration', Math.max(1, Math.round(clip.dur)));
-      method = 'sendVideo';
-    } else { f.append('document', file); method = 'sendDocument'; }
-    await tgCall(method, f);
-    clip.status = isMp4 || isGif ? '已傳送 Telegram' : '已傳送 Telegram（檔案形式）'; clip.cls = 'status-ok';
-    log(`Telegram 已傳送：${clip.name}`, 'ok');
+    f.append('caption', `⚠️ 警示區${job.trig === 'person' ? '偵測到人' : '移動錄影'}\n時間：${fmtTime(job.date)}`);
+    f.append('animation', new File([job.blob], job.name, { type:'image/gif' }));
+    f.append('width', job.w); f.append('height', job.h);
+    await tgCall('sendAnimation', f);
+    mark('GIF 已傳送 Telegram', 'status-ok');
+    log(`Telegram 已傳送：${job.name}`, 'ok');
   } catch (e) {
-    clip.status = '傳送失敗：' + (e.message || e); clip.cls = 'status-err';
+    mark('GIF 傳送失敗：' + (e.message || e), 'status-err');
     log('Telegram 傳送失敗：' + (e.message || e), 'err');
   }
-  renderClips();
 }
 $('btnTest').addEventListener('click', async () => {
   if (!TG.token || !TG.chat){ log('請先填入 Token 與 Chat ID', 'err'); return; }
   try { await tgCall('sendMessage', { chat_id: TG.chat, text: '✅ 測試訊息：人體偵測警示區已連線' }); log('Telegram 測試訊息已送出', 'ok'); }
   catch (e) { log('Telegram 測試失敗：' + (e.message || e), 'err'); }
-});
-$('btnChat').addEventListener('click', async () => {
-  const box = $('chatPick'); box.innerHTML = '';
-  try {
-    const ups = await tgCall('getUpdates', { limit: 100 });
-    const seen = new Map();
-    for (const u of ups){
-      const m = u.message || u.edited_message || u.channel_post || u.my_chat_member;
-      const c = m && m.chat; if (c) seen.set(c.id, c);
-    }
-    if (!seen.size){ log('找不到對話：請先用 Telegram 對你的 Bot 傳一則訊息或按 Start，再按一次', 'err'); return; }
-    seen.forEach((c, id) => {
-      const b = document.createElement('button');
-      b.className = 'btn sm';
-      b.textContent = `${[c.first_name, c.last_name].filter(Boolean).join(' ') || c.title || c.username || '對話'}（${id}）`;
-      b.addEventListener('click', () => { $('tgChat').value = id; TG.chat = String(id); save('pz.tg', TG); log('已填入 Chat ID ' + id, 'ok'); });
-      box.appendChild(b);
-    });
-    log('已列出對話，請點選要接收的人');
-  } catch (e) { log('取得 Chat ID 失敗：' + (e.message || e), 'err'); }
 });
 
 /* ---------- 錄影清單 ---------- */
@@ -938,11 +945,11 @@ function renderClips(){
     const li = document.createElement('li');
     const g = document.createElement('div'); g.className = 'grow';
     const n = document.createElement('div'); n.textContent = c.name; n.style.overflow = 'hidden'; n.style.textOverflow = 'ellipsis';
-    const s = document.createElement('span'); s.className = 'sub'; s.textContent = `${c.dur.toFixed(1)} 秒・${fmtSize(c.size)}・${c.mime === 'image/gif' ? 'GIF' : c.audio ? '有聲音' : '無聲音'}`;
+    const s = document.createElement('span'); s.className = 'sub'; s.textContent = `${c.dur.toFixed(1)} 秒・${fmtSize(c.size)}・${c.audio ? '有聲音' : '無聲音'}`;
     g.append(n, s);
-    if (c.status){ const t = document.createElement('span'); t.className = 'sub ' + c.cls; t.textContent = c.status; g.appendChild(t); }
+    if (c.gif?.status){ const t = document.createElement('span'); t.className = 'sub ' + c.gif.cls; t.textContent = c.gif.status; g.appendChild(t); }
     const b1 = document.createElement('button'); b1.className = 'btn sm'; b1.textContent = '下載'; b1.onclick = () => downloadClip(c);
-    const b2 = document.createElement('button'); b2.className = 'btn sm'; b2.textContent = 'Telegram'; b2.onclick = () => sendClip(c);
+    const b2 = document.createElement('button'); b2.className = 'btn sm'; b2.textContent = '傳 GIF'; b2.disabled = !c.gif?.blob; b2.onclick = () => sendGif(c.gif);
     li.append(g, b1, b2); ul.appendChild(li);
   }
 }
@@ -1003,38 +1010,12 @@ function renderZones(){
 
 /* ---------- 繪製 ---------- */
 function drawOverlay(now){
-  const W = canvas.width, H = canvas.height, k = W / 1280;
+  const W = canvas.width, H = canvas.height, k = Math.max(W, H) / 1280;
   const kd = W / (canvas.clientWidth || W);        // 畫布像素 ÷ 螢幕 CSS 像素
   const lab = Math.max(28 * k, 18 * kd);           // 物體標籤字級：隨視窗等比放大，螢幕上至少 18px
   ctx.lineJoin = 'round';
-  // 警示區
-  for (const z of zones){
-    const act = activeZones.has(z.id);
-    ctx.beginPath();
-    z.pts.forEach((p, i) => i ? ctx.lineTo(p[0]*W, p[1]*H) : ctx.moveTo(p[0]*W, p[1]*H));
-    ctx.closePath();
-    ctx.fillStyle = act ? 'rgba(255,90,95,.30)' : 'rgba(245,165,36,.18)';
-    ctx.strokeStyle = act ? '#ff5a5f' : '#f5a524';
-    ctx.lineWidth = 2.5 * k; ctx.fill(); ctx.stroke();
-    ctx.font = `600 ${15*k}px sans-serif`; ctx.fillStyle = act ? '#ff5a5f' : '#f5a524';
-    ctx.fillText(z.name, z.pts[0][0]*W + 6*k, z.pts[0][1]*H + 20*k);
-  }
-  // 未設定警示區：整個畫面為警示區（虛線邊框）
-  if (!zones.length && stream && !drawing){
-    const act = activeZones.has(FULL.id), c = act ? '#ff5a5f' : '#f5a524';
-    ctx.save(); ctx.setLineDash([12*k, 8*k]); ctx.strokeStyle = c; ctx.lineWidth = 2*k;
-    ctx.strokeRect(3*k, 3*k, W - 6*k, H - 6*k); ctx.restore();
-    ctx.font = `600 ${15*k}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; ctx.fillStyle = c;
-    ctx.fillText('警示區：全畫面（尚未設定警示區）', 14*k, H - 14*k);
-  }
-  // 變化區域（畫面有變化模式）
-  if (monitoring && S.trigger === 'motion' && mo.bbox){
-    const b = mo.bbox, sx = W / b.W, sy = H / b.H;
-    const x = Math.max(0, (b.x0 - 1) * sx), y = Math.max(0, (b.y0 - 1) * sy);
-    const w = Math.min(W - x, (b.x1 - b.x0 + 3) * sx), h = Math.min(H - y, (b.y1 - b.y0 + 3) * sy);
-    ctx.strokeStyle = '#ff5a5f'; ctx.lineWidth = 2.5 * k;
-    ctx.save(); ctx.setLineDash([8*k, 6*k]); ctx.strokeRect(x, y, w, h); ctx.restore();
-  }
+  // 未設定警示區：整個畫面為警示區（虛線邊框）→ 依需求不顯示框線與文字
+  // 變化區域（移動錄影模式）→ 依需求不顯示紅色虛線框
   // 偵測框
   for (const d of dets){
     const isP = d.cls === 'person';
@@ -1049,15 +1030,6 @@ function drawOverlay(now){
     ctx.fillStyle = '#04120c'; ctx.fillText(label, lx + lab * 0.35, ly + lh / 2);
     ctx.restore();
     if (isP && S.point === 'foot'){ ctx.fillStyle = c; ctx.beginPath(); ctx.arc(d.x + d.w/2, d.y + d.h, 7*k, 0, 7); ctx.fill(); }
-  }
-  // 繪製中
-  if (drawing && drawing.length){
-    ctx.strokeStyle = '#4cc2ff'; ctx.fillStyle = '#4cc2ff'; ctx.lineWidth = 2.5 * k;
-    ctx.beginPath();
-    drawing.forEach((p, i) => i ? ctx.lineTo(p[0]*W, p[1]*H) : ctx.moveTo(p[0]*W, p[1]*H));
-    if (mouse) ctx.lineTo(mouse[0]*W, mouse[1]*H);
-    ctx.stroke();
-    drawing.forEach((p, i) => { ctx.beginPath(); ctx.arc(p[0]*W, p[1]*H, (i ? 5 : 8)*k, 0, 7); ctx.fill(); });
   }
   // 時間戳記與錄影標示（右下角，字型大小同物體標籤）
   const rec = ev.state === 'recording' || ev.state === 'pending';
@@ -1074,17 +1046,48 @@ function drawOverlay(now){
     ctx.fillStyle = '#fff'; ctx.fillText('REC', cx + lab * 0.35, by + bh/2);
   }
   ctx.restore();
+}
+/* ---------- 畫面專用圖層（不會錄進影片與 GIF） ---------- */
+const layer = $('layer'), lctx = layer.getContext('2d');
+function drawLayer(now){
+  const W = canvas.width, H = canvas.height, k = Math.max(W, H) / 1280;
+  if (layer.width !== W || layer.height !== H){ layer.width = W; layer.height = H; }
+  else lctx.clearRect(0, 0, W, H);
+  lctx.lineJoin = 'round';
+  // 警示區（只在新增警示區時顯示）
+  for (const z of (drawing ? zones : [])){
+    const act = activeZones.has(z.id);
+    lctx.beginPath();
+    z.pts.forEach((p, i) => i ? lctx.lineTo(p[0]*W, p[1]*H) : lctx.moveTo(p[0]*W, p[1]*H));
+    lctx.closePath();
+    lctx.fillStyle = act ? 'rgba(255,90,95,.30)' : 'rgba(245,165,36,.18)';
+    lctx.strokeStyle = act ? '#ff5a5f' : '#f5a524';
+    lctx.lineWidth = 2.5 * k; lctx.fill(); lctx.stroke();
+    lctx.font = `600 ${15*k}px sans-serif`; lctx.fillStyle = act ? '#ff5a5f' : '#f5a524';
+    lctx.fillText(z.name, z.pts[0][0]*W + 6*k, z.pts[0][1]*H + 20*k);
+  }
+  // 繪製中
+  if (drawing && drawing.length){
+    lctx.strokeStyle = '#4cc2ff'; lctx.fillStyle = '#4cc2ff'; lctx.lineWidth = 2.5 * k;
+    lctx.beginPath();
+    drawing.forEach((p, i) => i ? lctx.lineTo(p[0]*W, p[1]*H) : lctx.moveTo(p[0]*W, p[1]*H));
+    if (mouse) lctx.lineTo(mouse[0]*W, mouse[1]*H);
+    lctx.stroke();
+    drawing.forEach((p, i) => { lctx.beginPath(); lctx.arc(p[0]*W, p[1]*H, (i ? 5 : 8)*k, 0, 7); lctx.fill(); });
+  }
+  // 錄影中：最外圍紅色閃框
   if (ev.state === 'recording' && Math.floor(now / 400) % 2 === 0){
-    ctx.strokeStyle = '#ff5a5f'; ctx.lineWidth = 8 * k; ctx.strokeRect(4*k, 4*k, W - 8*k, H - 8*k);
+    lctx.strokeStyle = '#ff5a5f'; lctx.lineWidth = 8 * k; lctx.strokeRect(4*k, 4*k, W - 8*k, H - 8*k);
   }
 }
 function loop(now){
   requestAnimationFrame(loop);
   if (stream && video.readyState >= 2 && video.videoWidth){
-    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight){
-      canvas.width = video.videoWidth; canvas.height = video.videoHeight; fit();
+    const [vw, vh] = viewSize();
+    if (canvas.width !== vw || canvas.height !== vh){
+      canvas.width = vw; canvas.height = vh; fit();
     }
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    drawVideo(ctx, vw, vh);
     if (monitoring && now - lastDetect >= DETECT_MS) runDetect(now);
   } else {
     ctx.fillStyle = '#0b0f14'; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1092,13 +1095,14 @@ function loop(now){
     ctx.fillText(stream ? '等待影像…' : '尚未啟動影像來源', canvas.width/2, canvas.height/2); ctx.textAlign = 'left';
   }
   drawOverlay(now);
+  drawLayer(now);
   captureGif(now);
 }
 
 /* ---------- 初始化 ---------- */
-renderZones(); renderClips(); setPill();
+renderZones(); renderClips(); setPill(); syncSourceUi();
 requestAnimationFrame(loop);
-log('就緒：按右上角「啟動鏡頭」或「擷取分頁」，再「開始監控」；未設定警示區時，整個畫面都是警示區');
+log('就緒：按右上角「啟動鏡頭」（擷取分頁在設定裡），再「開始監控」；未設定警示區時，整個畫面都是警示區');
 </script>
 </body>
 </html>
