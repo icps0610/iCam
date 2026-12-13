@@ -116,7 +116,7 @@ details[open] summary{margin-bottom:10px}
     </div>
     <div class="toolbar">
       <button id="btnCam" class="btn sm primary">啟動鏡頭</button>
-      <button id="btnMon" class="btn sm" disabled>開始監控</button>
+      <button id="btnMon" class="btn sm">開始監控</button>
       <button id="btnSet" class="btn sm">設定</button>
     </div>
     <video id="video" playsinline muted style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
@@ -242,6 +242,7 @@ const MP_BASE   = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35'
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite';
 const DETECT_MS = 100;            // 偵測間隔
 const SETTLE_MS = 500;            // 影像尺寸停止變動多久後才接新的錄影段
+const WARMUP_MS = 2000;           // 自動開鏡頭後，等曝光穩定才開始偵測移動
 const FLICKER_MS = 800;           // 確認期間內短暫漏偵測的容忍時間
 const TG_MAX = 50 * 1024 * 1024;  // Telegram Bot 檔案上限
 const KEEP = 20;                  // 清單最多保留幾段
@@ -577,7 +578,10 @@ function syncSourceUi(){
   $('btnRot').disabled = source !== 'cam';
   $('btnRot').textContent = `↺ 向左旋轉 90°（目前 ${rot}°）`;
 }
+let busy = false;                 // 正在啟動影像來源
 function setBusy(on){
+  busy = on;
+  $('btnMon').disabled = on && !monitoring;
   $('btnCam').disabled = on;
   $('btnTab').disabled = on || !canCapture;
 }
@@ -586,7 +590,7 @@ function releaseStream(){
   stream?.getTracks().forEach(t => t.stop());
   stream = null; source = ''; video.srcObject = null;
   releaseAudio();
-  $('btnMon').disabled = true;
+  $('btnMon').disabled = busy;    // 沒有影像來源時仍可按（會自動開鏡頭）
   syncSourceUi();
   setPill();
 }
@@ -684,7 +688,7 @@ function syncMonBtn(){
   $('btnMon').textContent = (monitoring ? '停止' : '開始') + (S.trigger === 'cont' ? '錄影' : '監控');
   $('btnMon').classList.toggle('danger', monitoring);
 }
-async function startMonitor(){
+async function startMonitor(warmup = false){
   if (!stream) return;
   let lapse = null;
   if (S.trigger === 'cont'){
@@ -708,6 +712,10 @@ async function startMonitor(){
   mo.prev = null;
   monitoring = true;
   ev.state = 'idle'; ev.cooldownUntil = 0;
+  if (warmup && S.trigger === 'motion'){
+    ev.cooldownUntil = performance.now() + WARMUP_MS;
+    log(`鏡頭剛開啟，${WARMUP_MS / 1000} 秒後開始偵測移動`);
+  }
   if (S.trigger === 'cont'){ cont = { lapse, seg:null, retryAt:0 }; lockCont(true); }
   syncMonBtn();
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
@@ -734,7 +742,15 @@ function stopMonitor(){
   log(wasCont ? '錄影已停止' : '監控已停止');
   setPill();
 }
-$('btnMon').addEventListener('click', () => monitoring ? stopMonitor() : startMonitor());
+$('btnMon').addEventListener('click', async () => {
+  if (monitoring){ stopMonitor(); return; }
+  const autoStart = !stream;
+  if (autoStart){
+    await startCamera();                 // 還沒有影像來源：先開鏡頭
+    if (!stream) return;                 // 開啟失敗或未允許
+  }
+  startMonitor(autoStart);
+});
 // 背景分頁不會更新畫面，若讓錄影繼續，影片會定格且不受秒數上限控制，所以先收掉
 function onHidden(){
   if (cont){
@@ -1327,7 +1343,7 @@ function loop(now){
 /* ---------- 初始化 ---------- */
 renderZones(); renderClips(); setPill(); syncSourceUi(); syncMonBtn();
 requestAnimationFrame(loop);
-log('就緒：按右上角「啟動鏡頭」（擷取分頁在設定裡），再「開始監控」；未設定警示區時，整個畫面都是警示區');
+log('就緒：按右上角「開始監控／錄影」會自動啟動鏡頭（擷取分頁請先在設定裡按「擷取分頁」）；未設定警示區時，整個畫面都是警示區');
 </script>
 </body>
 </html>
