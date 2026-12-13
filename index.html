@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iCam</title>
+<style>
+:root{
+  --bg:#0d1117; --panel:#141a22; --panel2:#1b232d; --line:#263040;
+  --text:#e8ecf2; --muted:#8a96a8; --accent:#4cc2ff; --ok:#3ddc97; --warn:#f5a524; --bad:#ff5a5f;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.5 "Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+.app{display:grid;grid-template-columns:minmax(0,1fr);height:100vh;height:100dvh}
+.app.settings-open{grid-template-columns:minmax(0,1fr) 380px}
+.stage{position:relative;display:flex;align-items:center;justify-content:center;padding:0;background:#000;min-width:0;min-height:0;overflow:hidden}
+#canvas{display:block;background:#000;touch-action:manipulation}
+#canvas.drawing{cursor:crosshair}
+.toolbar{position:absolute;top:12px;right:12px;z-index:2;display:flex;gap:6px;align-items:center;flex-wrap:nowrap;white-space:nowrap;justify-content:flex-end;max-width:calc(100% - 96px);padding:6px;border-radius:10px;background:rgba(13,17,23,.72);backdrop-filter:blur(6px);opacity:.88}
+.toolbar:hover{opacity:1}
+/* 左上角：狀態球（綠＝啟動、紅＝未啟動）與全螢幕切換 */
+.corner{position:absolute;top:12px;left:12px;z-index:2;height:40px;display:flex;align-items:center;gap:10px}
+.corner[hidden]{display:none}
+.dot{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 32%,rgba(255,255,255,.75),transparent 45%),var(--bad);opacity:.65;box-shadow:0 0 0 2px rgba(0,0,0,.45)}
+.dot.on{background-color:var(--ok);background-image:radial-gradient(circle at 35% 32%,rgba(255,255,255,.75),transparent 45%)}
+.iconbtn{width:32px;height:32px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:rgba(13,17,23,.45);color:#fff;cursor:pointer;opacity:.6;transition:opacity .15s}
+.iconbtn:hover,.iconbtn:focus-visible{opacity:1}
+.iconbtn svg{width:18px;height:18px}
+.iconbtn .i-exit,.iconbtn.is-fs .i-enter{display:none}
+.iconbtn.is-fs .i-exit{display:block}
+@media (max-width:480px){
+  .toolbar{top:8px;right:8px;max-width:calc(100% - 80px);gap:4px;padding:4px}
+  .toolbar .btn.sm{padding-left:7px;padding-right:7px}
+  .corner{top:8px;left:8px;height:36px}
+}
+.stage:fullscreen{padding:0;background:#000}
+.stage:-webkit-full-screen{padding:0;background:#000}
+.stage:fullscreen #canvas{border-radius:0;box-shadow:none}
+.stage:-webkit-full-screen #canvas{border-radius:0;box-shadow:none}
+/* 全螢幕時隱藏畫面上的操作選項（物體標籤、警示區等畫在 canvas 上，不受影響） */
+.stage:fullscreen .toolbar{display:none}
+.stage:-webkit-full-screen .toolbar{display:none}
+.panel{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:16px;display:none;flex-direction:column;gap:18px}
+.app.settings-open .panel{display:flex}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.head h1{font-size:17px;margin:0}
+section{display:flex;flex-direction:column;gap:8px}
+h2{margin:0;font-size:12px;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1 1 0}
+.hint{margin:0;font-size:12px;color:var(--muted)}
+select,input[type=text],input[type=password],input[type=number]{
+  width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;min-width:0}
+select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer;transition:background .15s,border-color .15s}
+.btn:hover:not(:disabled){border-color:#3a4a60;background:#222c38}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#04202e;font-weight:600}
+.btn.primary:hover:not(:disabled){background:#7ad3ff}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#2b0507;font-weight:600}
+.btn.sm{padding:4px 9px;font-size:12px;flex:0 0 auto}
+.btn[hidden]{display:none}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.list li{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.list li .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list li .sub{display:block;font-size:12px;color:var(--muted)}
+.list:empty{display:none}
+.list .empty{color:var(--muted);justify-content:center;background:none;border-style:dashed}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.field.full{grid-column:1/-1}
+.app[data-trig="motion"] .only-person{display:none}
+.app[data-trig="person"] .only-motion{display:none}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)}
+.check input{width:16px;height:16px;accent-color:var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+details{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel2)}
+details summary{cursor:pointer;color:var(--text);font-size:13px}
+details[open] summary{margin-bottom:10px}
+#log{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--muted);background:#0f141b;border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+#log .err{color:var(--bad)}
+#log .ok{color:var(--ok)}
+.pick{display:flex;flex-wrap:wrap;gap:6px}
+.status-ok{color:var(--ok)} .status-err{color:var(--bad)} .status-run{color:var(--warn)}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr;height:auto}
+  .stage{height:100vh;height:100dvh}
+  .app.settings-open .stage{height:min(62vh,72vw)}
+  .panel{border-left:0;border-top:1px solid var(--line);overflow:visible}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <main class="stage" id="stage">
+    <canvas id="canvas" width="1280" height="720"></canvas>
+    <div class="corner" id="corner">
+      <span id="dot" class="dot" role="status" title="未啟動" aria-label="未啟動"></span>
+      <button id="btnFs" class="iconbtn" type="button" title="全螢幕" aria-label="全螢幕">
+        <svg class="i-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+        <svg class="i-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
+      </button>
+    </div>
+    <div class="toolbar">
+      <button id="btnCam" class="btn sm primary">啟動鏡頭</button>
+      <button id="btnTab" class="btn sm" title="以瀏覽器分頁畫面作為影像來源（例如 YouTube 直播）">擷取分頁</button>
+      <button id="btnMon" class="btn sm" disabled>開始監控</button>
+      <button id="btnSet" class="btn sm">設定</button>
+    </div>
+    <video id="video" playsinline muted style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+  </main>
+
+  <aside class="panel">
+    <div class="head">
+      <h1>iCam 設定</h1>
+      <button id="btnSetClose" class="btn sm">關閉</button>
+    </div>
+
+    <section>
+      <h2>影像來源</h2>
+      <label class="field">鏡頭
+        <select id="cam"><option value="">預設鏡頭</option></select>
+      </label>
+      <label class="field">音源
+        <select id="mic"><option value="auto">跟隨影像（webcam 麥克風／分頁聲音）</option><option value="none">不錄音</option></select>
+      </label>
+      <p class="hint">音源預設跟隨影像：鏡頭用同一支 webcam 的麥克風（找不到時用系統預設，手機通常是內建麥克風），擷取分頁用分頁聲音。</p>
+      <p class="hint">啟動鏡頭、擷取分頁、開始監控在畫面右上角。需在 HTTPS 或 localhost 開啟。監控期間請保持此分頁在前景，分頁被切到背景時瀏覽器會暫停偵測與錄影。</p>
+      <p class="hint">擷取分頁（桌面版 Chrome / Edge）：直播請開在另一個視窗，選取該分頁後，在直播分頁按 F（YouTube 全螢幕）讓畫面只剩影片，並讓 iCam 視窗保持可見。</p>
+    </section>
+
+    <section>
+      <h2>警示區</h2>
+      <div class="row">
+        <button id="btnAdd" class="btn">＋ 繪製警示區</button>
+        <button id="btnDone" class="btn primary" hidden>完成</button>
+        <button id="btnCancel" class="btn" hidden>取消</button>
+      </div>
+      <p class="hint" id="drawHint">按「繪製警示區」後，在畫面上依序點選多邊形頂點。</p>
+      <p class="hint">警示區內畫面有變化就會觸發錄影（可在參數的「觸發條件」改成「有人進入」）。未設定任何警示區時，整個畫面都是警示區。物體名稱只做標示。</p>
+      <ul id="zoneList" class="list"></ul>
+    </section>
+
+    <section>
+      <h2>偵測與錄影設定</h2>
+        <div class="grid2">
+          <label class="field full">觸發條件
+            <select data-k="trigger">
+              <option value="motion">畫面有變化</option>
+              <option value="person">有人進入</option>
+            </select>
+          </label>
+          <label class="field only-motion">像素變化門檻（越小越敏感）
+            <input type="number" data-k="pix" min="5" max="100" step="5">
+          </label>
+          <label class="field only-motion">變化面積（警示區的 %）
+            <input type="number" data-k="area" min="0.1" step="0.5">
+          </label>
+          <label class="field full">物體辨識信心門檻（越高越嚴格） <b id="scoreVal" style="color:var(--text)"></b>
+            <input type="range" data-k="score" min="0.3" max="0.95" step="0.05">
+          </label>
+          <label class="field full only-person">判定點
+            <select data-k="point">
+              <option value="foot">腳點（框底部中點）</option>
+              <option value="center">框中心</option>
+              <option value="overlap">框與警示區有重疊</option>
+            </select>
+          </label>
+          <label class="field">持續秒數（0＝立即）
+            <input type="number" data-k="dwell" min="0" step="0.5">
+          </label>
+          <label class="field">離開後續錄（秒）
+            <input type="number" data-k="post" min="0" step="1">
+          </label>
+          <label class="field">單段最長（秒）
+            <input type="number" data-k="max" min="5" step="5">
+          </label>
+          <label class="field">事件冷卻（秒）
+            <input type="number" data-k="cool" min="0" step="1">
+          </label>
+        </div>
+      <label class="check"><input type="checkbox" data-k="autoTg"> 偵測到時自動傳送 Telegram</label>
+      <label class="field">傳送內容
+        <select data-k="tgSend">
+          <option value="gif">GIF（觸發起 5 秒，拍完就傳，無聲音）</option>
+          <option value="video">影片（錄影結束後傳）</option>
+          <option value="both">GIF 和影片都傳</option>
+        </select>
+      </label>
+    </section>
+
+    <section>
+      <h2>Telegram</h2>
+      <input id="tgToken" type="password" placeholder="Bot Token（BotFather 取得）" autocomplete="off" spellcheck="false">
+      <input id="tgChat" type="text" placeholder="Chat ID（使用者的數字 ID）" autocomplete="off" spellcheck="false">
+      <div class="row">
+        <button id="btnChat" class="btn">取得 Chat ID</button>
+        <button id="btnTest" class="btn">傳送測試</button>
+      </div>
+      <div id="chatPick" class="pick"></div>
+      <p class="hint">Token 只存在這台電腦的瀏覽器（localStorage），不要把它寫進程式碼或上傳到公開儲存庫。對方須先對你的 Bot 按過 Start，Bot 才能傳訊息給他。</p>
+    </section>
+
+    <section>
+      <h2>錄影清單</h2>
+      <ul id="clipList" class="list"></ul>
+    </section>
+
+    <section>
+      <h2>記錄</h2>
+      <div id="log"></div>
+    </section>
+  </aside>
+</div>
+
+<script type="module">
+/* ---------- 常數 ---------- */
+const MP_BASE   = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35';
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite';
+const DETECT_MS = 100;            // 偵測間隔
+const FLICKER_MS = 800;           // 確認期間內短暫漏偵測的容忍時間
+const TG_MAX = 50 * 1024 * 1024;  // Telegram Bot 檔案上限
+const KEEP = 20;                  // 清單最多保留幾段
+const GIFENC_URL = 'https://cdn.jsdelivr.net/npm/gifenc@1.0.3/dist/gifenc.esm.js';
+const GIF_SEC = 5, GIF_FPS = 5, GIF_W = 480;   // GIF：觸發起秒數、每秒張數、寬度上限
+
+/* ---------- 物體中文名稱（COCO 80 類） ---------- */
+const ZH = {
+  'person':'人','bicycle':'腳踏車','car':'汽車','motorcycle':'機車','airplane':'飛機','bus':'公車','train':'火車','truck':'卡車','boat':'船',
+  'traffic light':'紅綠燈','fire hydrant':'消防栓','stop sign':'停止標誌','parking meter':'停車計時器','bench':'長椅','bird':'鳥','cat':'貓','dog':'狗',
+  'horse':'馬','sheep':'羊','cow':'牛','elephant':'大象','bear':'熊','zebra':'斑馬','giraffe':'長頸鹿','backpack':'背包','umbrella':'雨傘',
+  'handbag':'手提包','tie':'領帶','suitcase':'行李箱','frisbee':'飛盤','skis':'滑雪板','snowboard':'單板滑雪板','sports ball':'球','kite':'風箏',
+  'baseball bat':'棒球棒','baseball glove':'棒球手套','skateboard':'滑板','surfboard':'衝浪板','tennis racket':'網球拍','bottle':'瓶子',
+  'wine glass':'酒杯','cup':'杯子','fork':'叉子','knife':'刀子','spoon':'湯匙','bowl':'碗','banana':'香蕉','apple':'蘋果','sandwich':'三明治',
+  'orange':'柳橙','broccoli':'花椰菜','carrot':'紅蘿蔔','hot dog':'熱狗','pizza':'披薩','donut':'甜甜圈','cake':'蛋糕','chair':'椅子','couch':'沙發',
+  'potted plant':'盆栽','bed':'床','dining table':'餐桌','toilet':'馬桶','tv':'電視','laptop':'筆記型電腦','mouse':'滑鼠','remote':'遙控器',
+  'keyboard':'鍵盤','cell phone':'手機','microwave':'微波爐','oven':'烤箱','toaster':'烤麵包機','sink':'水槽','refrigerator':'冰箱','book':'書',
+  'clock':'時鐘','vase':'花瓶','scissors':'剪刀','teddy bear':'泰迪熊','hair drier':'吹風機','toothbrush':'牙刷'
+};
+
+/* ---------- 工具 ---------- */
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const fmtTime = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const fmtStamp = d => `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+const fmtSize = b => b > 1048576 ? (b/1048576).toFixed(1)+' MB' : Math.max(1, Math.round(b/1024))+' KB';
+function load(key, fb){ try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fb; } catch { return fb; } }
+function save(key, v){ try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
+
+function log(msg, cls=''){
+  const el = $('log');
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}:${pad(new Date().getSeconds())} ${msg}`;
+  el.prepend(line);
+  while (el.childElementCount > 60) el.lastChild.remove();
+}
+
+/* ---------- 幾何 ---------- */
+function pointInPoly(p, poly){
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++){
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function segIntersect(a, b, c, d){
+  const o = (p, q, r) => Math.sign((q[0]-p[0])*(r[1]-p[1]) - (q[1]-p[1])*(r[0]-p[0]));
+  return o(a,b,c) !== o(a,b,d) && o(c,d,a) !== o(c,d,b);
+}
+function bboxHitsPoly(b, poly){
+  const corners = [[b.x,b.y],[b.x+b.w,b.y],[b.x+b.w,b.y+b.h],[b.x,b.y+b.h]];
+  const center = [b.x+b.w/2, b.y+b.h/2];
+  if (pointInPoly(center, poly) || corners.some(c => pointInPoly(c, poly))) return true;
+  if (poly.some(p => p[0]>=b.x && p[0]<=b.x+b.w && p[1]>=b.y && p[1]<=b.y+b.h)) return true;
+  for (let i = 0; i < poly.length; i++){
+    const p = poly[i], q = poly[(i+1) % poly.length];
+    for (let j = 0; j < 4; j++) if (segIntersect(p, q, corners[j], corners[(j+1)%4])) return true;
+  }
+  return false;
+}
+
+/* ---------- 狀態 ---------- */
+const DEF = { trigger:'motion', pix:25, area:1, score:0.5, point:'foot', dwell:1, post:5, max:60, cool:10, autoTg:true, tgSend:'gif' };
+const S  = Object.assign({}, DEF, load('pz.settings', {}));
+const TG = Object.assign({ token:'', chat:'' }, load('pz.tg', {}));
+const FULL = { id:'__full', name:'全畫面', full:true, pts:[[0,0],[1,0],[1,1],[0,1]] };   // 未設定警示區時，整個畫面視為警示區
+let zones = load('pz.zones.v1', []);        // { id, name, pts:[[x,y]...] }（座標為 0~1 的比例）
+let drawing = null;                         // 繪製中的頂點
+let mouse = null;
+let stream = null, detector = null, outStream = null;
+let source = '';                            // 目前的影像來源：'cam' 鏡頭、'tab' 分頁擷取、'' 無
+let audioStream = null, audioSeq = 0;       // 麥克風串流（分頁聲音直接包含在 stream 裡）
+let micSel = load('pz.mic', 'auto');        // 音源：'auto' 跟隨影像、'none' 不錄音、其他為麥克風 deviceId
+const RAW_AUDIO = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };   // 監控用途：保留環境聲
+let monitoring = false, wakeLock = null;
+let dets = [], activeZones = new Set(), lastDetect = 0;
+let clips = [], clipSeq = 0;
+const ev = { state:'idle', enteredAt:0, lastIn:0, rec:null, gif:null, zoneNames:new Set(), cooldownUntil:0 };
+
+const canvas = $('canvas'), ctx = canvas.getContext('2d'), video = $('video'), stage = $('stage');
+
+/* ---------- 設定綁定 ---------- */
+document.querySelectorAll('[data-k]').forEach(el => {
+  const k = el.dataset.k;
+  if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k];
+  el.addEventListener('input', () => {
+    if (el.type === 'checkbox') S[k] = el.checked;
+    else if (el.type === 'number' || el.type === 'range'){
+      const v = parseFloat(el.value);
+      S[k] = Number.isFinite(v) ? v : DEF[k];
+    } else S[k] = el.value;
+    save('pz.settings', S);
+    if (k === 'score') $('scoreVal').textContent = S.score.toFixed(2);
+    if (k === 'trigger'){ applyTrig(); mo.prev = null; }
+  });
+});
+$('scoreVal').textContent = S.score.toFixed(2);
+function applyTrig(){ document.querySelector('.app').dataset.trig = S.trigger; }
+applyTrig();
+$('tgToken').value = TG.token;
+$('tgChat').value = TG.chat;
+$('tgToken').addEventListener('input', e => { TG.token = e.target.value.trim(); save('pz.tg', TG); });
+$('tgChat').addEventListener('input',  e => { TG.chat  = e.target.value.trim(); save('pz.tg', TG); });
+
+/* ---------- 畫布尺寸 ---------- */
+function fit(){
+  const r = stage.getBoundingClientRect(), cs = getComputedStyle(stage);
+  const aw = r.width  - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const ah = r.height - parseFloat(cs.paddingTop)  - parseFloat(cs.paddingBottom);
+  if (aw <= 0 || ah <= 0) return;
+  const s = Math.min(aw / canvas.width, ah / canvas.height);
+  canvas.style.width  = Math.max(1, Math.floor(canvas.width * s)) + 'px';
+  canvas.style.height = Math.max(1, Math.floor(canvas.height * s)) + 'px';
+}
+new ResizeObserver(fit).observe(stage);
+fit();
+
+/* ---------- 全螢幕 ---------- */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function toggleFs(){
+  if (fsEl()){ (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  const fn = stage.requestFullscreen || stage.webkitRequestFullscreen;
+  if (!fn){ log('此瀏覽器不支援全螢幕', 'err'); return; }
+  const p = fn.call(stage);
+  if (p && p.catch) p.catch(e => log('無法進入全螢幕：' + (e.message || e), 'err'));
+}
+function onFsChange(){
+  const on = !!fsEl(), text = on ? '離開全螢幕' : '全螢幕';
+  $('btnFs').classList.toggle('is-fs', on);
+  $('btnFs').title = text; $('btnFs').setAttribute('aria-label', text);
+  fit();
+}
+$('btnFs').addEventListener('click', toggleFs);
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+
+/* ---------- 設定區域（預設收合） ---------- */
+const appEl = document.querySelector('.app');
+function setSettings(open){
+  appEl.classList.toggle('settings-open', open);
+  $('btnSet').textContent = open ? '關閉設定' : '設定';
+  fit();
+}
+$('btnSet').addEventListener('click', () => {
+  const open = !appEl.classList.contains('settings-open');
+  if (open && fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  setSettings(open);
+});
+$('btnSetClose').addEventListener('click', () => setSettings(false));
+
+/* ---------- 狀態標籤 ---------- */
+function setPill(){
+  const p = $('dot');
+  let text;
+  if (!stream) text = '未啟動';
+  else if (!monitoring) text = source === 'tab' ? '分頁擷取中' : '鏡頭已啟動';
+  else if (ev.state === 'recording') text = '警示中・錄影中';
+  else if (ev.state === 'pending') text = '確認中';
+  else text = '監控中';
+  p.classList.toggle('on', !!stream);          // 綠＝影像來源已啟動，紅＝未啟動
+  p.title = text; p.setAttribute('aria-label', text);
+}
+
+/* ---------- 鏡頭 ---------- */
+async function refreshDevices(){
+  try {
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const activeId = stream?.getVideoTracks()[0]?.getSettings().deviceId;
+    const sel = $('cam'); const cur = sel.value;
+    sel.innerHTML = '';
+    list.forEach((d, i) => {
+      const o = document.createElement('option');
+      o.value = d.deviceId; o.textContent = d.label || `鏡頭 ${i+1}`;
+      sel.appendChild(o);
+    });
+    if (!list.length){ sel.innerHTML = '<option value="">預設鏡頭</option>'; return; }
+    sel.value = list.some(d => d.deviceId === (activeId || cur)) ? (activeId || cur) : list[0].deviceId;
+  } catch {}
+}
+
+/* ---------- 音源 ---------- */
+// 找出和鏡頭同一支裝置的麥克風：先比對 groupId，再比對名稱；找不到回傳 null（沿用系統預設）
+function matchCamMic(devices, camId){
+  const cam = devices.find(d => d.kind === 'videoinput' && d.deviceId === camId);
+  if (!cam) return null;
+  const mics = devices.filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  const byGroup = cam.groupId && mics.find(d => d.groupId === cam.groupId);
+  if (byGroup) return byGroup;
+  const name = (cam.label || '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '').trim().toLowerCase();
+  return (name && mics.find(d => d.label.toLowerCase().includes(name))) || null;
+}
+async function refreshMics(){
+  if (!navigator.mediaDevices?.enumerateDevices) return;
+  try {
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'communications');
+    const sel = $('mic');
+    while (sel.options.length > 2) sel.remove(2);
+    list.forEach((d, i) => sel.add(new Option(d.label || `麥克風 ${i+1}`, d.deviceId)));
+    sel.value = [...sel.options].some(o => o.value === micSel) ? micSel : 'auto';
+  } catch (e) { log('無法列出麥克風：' + (e.message || e), 'err'); }
+}
+const stopTracks = s => s?.getTracks().forEach(t => t.stop());
+const openMic = id => navigator.mediaDevices.getUserMedia({ video:false, audio: id ? { ...RAW_AUDIO, deviceId:{ exact:id } } : RAW_AUDIO });
+function releaseAudio(){
+  audioSeq++;                                  // 讓尚未完成的開啟動作作廢
+  stopTracks(audioStream);
+  audioStream = null;
+}
+async function setupAudio(){
+  releaseAudio();
+  const seq = audioSeq;
+  if (!stream) return;
+  if (micSel === 'none'){ log('音源：不錄音'); return; }
+  if (source === 'tab' && micSel === 'auto'){
+    if (stream.getAudioTracks().length) log('音源：分頁聲音', 'ok');
+    else log('沒有取得分頁聲音：請停止擷取後重選分頁，並開啟「分享分頁音訊」', 'err');
+    return;
+  }
+  let a = null;
+  try {
+    try { a = await openMic(micSel === 'auto' ? '' : micSel); }
+    catch (e) {
+      if (micSel === 'auto') throw e;
+      log('指定的麥克風無法使用（' + (e.name || e) + '），改用系統預設', 'err');
+      a = await openMic('');
+    }
+    if (micSel === 'auto'){
+      // 麥克風授權後才列得出裝置名稱
+      const m = matchCamMic(await navigator.mediaDevices.enumerateDevices(), stream?.getVideoTracks()[0]?.getSettings().deviceId);
+      if (m && a.getAudioTracks()[0].getSettings().deviceId !== m.deviceId){
+        try { const b = await openMic(m.deviceId); stopTracks(a); a = b; }
+        catch (e) { log('webcam 麥克風無法開啟（' + (e.name || e) + '），改用系統預設', 'err'); }
+      }
+    }
+    if (seq !== audioSeq){ stopTracks(a); return; }   // 期間來源或音源已變更
+    audioStream = a;
+    const t = a.getAudioTracks()[0];
+    t.addEventListener('ended', () => log('麥克風已中斷', 'err'));
+    log(`音源：${t.label || '系統預設麥克風'}`, 'ok');
+  } catch (e) {
+    stopTracks(a);
+    log('無法取得麥克風（' + (e.name || '') + ' ' + (e.message || e) + '），錄影將沒有聲音', 'err');
+  }
+  await refreshMics();
+}
+function recAudioTrack(){
+  if (micSel === 'none') return null;
+  const s = (source === 'tab' && micSel === 'auto') ? stream : audioStream;
+  return s?.getAudioTracks().find(t => t.readyState === 'live') || null;
+}
+$('mic').addEventListener('change', async () => {
+  micSel = $('mic').value; save('pz.mic', micSel);
+  if (stream) await setupAudio();
+});
+refreshMics();
+
+const SRC_NAME = { cam:'鏡頭', tab:'分頁擷取' };
+// 手機瀏覽器不支援分頁擷取（部分 Android 仍有 getDisplayMedia 但呼叫會失敗）
+const isPhone = navigator.userAgentData?.mobile ?? /Android.+Mobile|iPhone|iPod/i.test(navigator.userAgent);
+const canCapture = !isPhone && !!navigator.mediaDevices?.getDisplayMedia;
+
+function syncSourceUi(){
+  $('btnCam').textContent = source === 'cam' ? '停止鏡頭' : '啟動鏡頭';
+  $('btnTab').textContent = source === 'tab' ? '停止擷取' : '擷取分頁';
+}
+function setBusy(on){
+  $('btnCam').disabled = on;
+  $('btnTab').disabled = on || !canCapture;
+}
+function releaseStream(){
+  if (monitoring) stopMonitor();
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null; source = ''; video.srcObject = null;
+  releaseAudio();
+  $('btnMon').disabled = true;
+  syncSourceUi();
+  setPill();
+}
+async function useStream(s, kind){
+  stream = s; source = kind;
+  // 使用者從瀏覽器按「停止共用」或鏡頭被拔除
+  s.getVideoTracks()[0].addEventListener('ended', () => { if (stream === s) stopSource(); });
+  video.srcObject = s;
+  await video.play();
+  if (kind === 'cam') await refreshDevices();
+  syncSourceUi();
+  log(`${SRC_NAME[kind]}已啟動`, 'ok');
+  setPill();
+  $('btnMon').disabled = true;
+  await Promise.all([
+    setupAudio(),
+    ensureDetector().catch(e => log('物體辨識模型載入失敗（' + (e.message || e) + '），仍可使用畫面變化偵測，但不顯示物體名稱', 'err'))
+  ]);
+  if (stream === s) $('btnMon').disabled = false;   // 載入期間來源可能已停止
+}
+
+async function startCamera(){
+  if (!navigator.mediaDevices?.getUserMedia){ log('此瀏覽器或網址不支援鏡頭（需 HTTPS 或 localhost）', 'err'); return; }
+  setBusy(true);
+  let s = null;
+  try {
+    releaseStream();
+    const id = $('cam').value;
+    const base = { width:{ ideal:1280 }, height:{ ideal:720 }, frameRate:{ ideal:30 } };
+    s = await navigator.mediaDevices.getUserMedia({ video: id ? { ...base, deviceId:{ exact:id } } : base, audio:false });
+    await useStream(s, 'cam');
+  } catch (e) {
+    log('啟動失敗：' + (e.message || e), 'err');
+    s?.getTracks().forEach(t => t.stop());
+    if (s && stream === s) releaseStream();
+  } finally {
+    setBusy(false);
+  }
+}
+async function startTab(){
+  if (!canCapture){ log('此瀏覽器或網址不支援分頁擷取（需桌面版瀏覽器，且為 HTTPS 或 localhost）', 'err'); return; }
+  setBusy(true);
+  let s = null;
+  try {
+    const controller = window.CaptureController ? new CaptureController() : null;
+    const options = {
+      video: { displaySurface:'browser', frameRate:{ ideal:30 }, width:{ max:1920 }, height:{ max:1080 } },
+      audio: micSel === 'none' ? false : RAW_AUDIO,
+      selfBrowserSurface: 'exclude'   // 不列出 iCam 自己，避免畫面無限重複
+    };
+    if (controller) options.controller = controller;
+    s = await navigator.mediaDevices.getDisplayMedia(options);
+    // 讓焦點留在 iCam（必須在取得串流後立即呼叫）
+    if (controller?.setFocusBehavior && s.getVideoTracks()[0].getSettings().displaySurface !== 'monitor'){
+      try { controller.setFocusBehavior('no-focus-change'); } catch (e) { log('無法設定焦點行為：' + (e.message || e)); }
+    }
+    releaseStream();                  // 取得新來源後才停掉舊的，取消選取時原來源不受影響
+    await useStream(s, 'tab');
+  } catch (e) {
+    if (e.name === 'NotAllowedError') log('已取消分頁擷取，或瀏覽器未允許');
+    else log('分頁擷取失敗：' + (e.name || '') + ' ' + (e.message || e), 'err');
+    s?.getTracks().forEach(t => t.stop());
+    if (s && stream === s) releaseStream();
+  } finally {
+    setBusy(false);
+  }
+}
+function stopSource(){
+  const name = SRC_NAME[source] || '影像來源';
+  releaseStream();
+  log(`${name}已停止`);
+}
+$('btnCam').addEventListener('click', () => source === 'cam' ? stopSource() : startCamera());
+$('btnTab').addEventListener('click', () => source === 'tab' ? stopSource() : startTab());
+$('cam').addEventListener('change', () => { if (source === 'cam') startCamera(); });
+if (!canCapture) $('btnTab').hidden = true;   // 不支援就不顯示，避免佔用工具列空間
+
+/* ---------- 偵測模型 ---------- */
+async function ensureDetector(){
+  if (detector) return;
+  log('載入偵測模型中…');
+  const mp = await import(MP_BASE + '/vision_bundle.mjs');
+  const fileset = await mp.FilesetResolver.forVisionTasks(MP_BASE + '/wasm');
+  const make = delegate => mp.ObjectDetector.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL_URL, delegate },
+    runningMode: 'VIDEO', scoreThreshold: 0.3, maxResults: 20
+  });
+  try { detector = await make('GPU'); log('偵測模型已載入（GPU）', 'ok'); }
+  catch (e) { log('GPU 無法使用，改用 CPU'); detector = await make('CPU'); log('偵測模型已載入（CPU）', 'ok'); }
+}
+
+/* ---------- 監控 ---------- */
+async function startMonitor(){
+  if (!stream) return;
+  mo.prev = null; mo.bbox = null;
+  monitoring = true;
+  ev.state = 'idle'; ev.cooldownUntil = 0;
+  $('btnMon').textContent = '停止監控';
+  $('btnMon').classList.add('danger');
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+  log(`開始監控（警示區 ${zones.length} 個）`, 'ok');
+  if (!zones.length) log('未設定警示區：整個畫面視為警示區');
+  if (S.tgSend !== 'video') loadGifLib().catch(e => log('GIF 模組載入失敗（' + (e.message || e) + '）', 'err'));
+  setPill();
+}
+function stopMonitor(){
+  if (!monitoring) return;
+  if (ev.state === 'recording') finishRec(); else if (ev.state === 'pending') cancelRec();
+  gifJobs.forEach(job => { if (job.confirmed){ job.ready = true; flushGif(job); } else gifJobs.delete(job); });
+  monitoring = false; dets = []; activeZones = new Set(); mo.prev = null; mo.bbox = null; ev.state = 'idle';
+  $('btnMon').textContent = '開始監控';
+  $('btnMon').classList.remove('danger');
+  try { wakeLock?.release(); } catch {} wakeLock = null;
+  log('監控已停止');
+  setPill();
+}
+$('btnMon').addEventListener('click', () => monitoring ? stopMonitor() : startMonitor());
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden && monitoring) log('分頁在背景，偵測與錄影會暫停', 'err');
+  if (!document.hidden && monitoring){ try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
+});
+
+/* ---------- 畫面變化偵測（只看警示區範圍內的像素變化） ---------- */
+const MW = 160;                                   // 變化偵測用的縮圖寬度
+const mc = document.createElement('canvas');
+const mctx = mc.getContext('2d', { willReadFrequently: true });
+const mo = { prev:null, key:'', masks:[], bbox:null, ratio:0 };
+
+function buildMasks(W, H){
+  const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
+  const octx = oc.getContext('2d', { willReadFrequently: true });
+  return (zones.length ? zones : [FULL]).map(z => {
+    const m = new Uint8Array(W * H); let n = 0;
+    if (z.full){ m.fill(1); n = W * H; }
+    else {
+      octx.clearRect(0, 0, W, H); octx.fillStyle = '#fff'; octx.beginPath();
+      z.pts.forEach((q, i) => i ? octx.lineTo(q[0]*W, q[1]*H) : octx.moveTo(q[0]*W, q[1]*H));
+      octx.closePath(); octx.fill();
+      const d = octx.getImageData(0, 0, W, H).data;
+      for (let i = 0; i < W * H; i++) if (d[i*4 + 3] > 127){ m[i] = 1; n++; }
+    }
+    return { z, m, n };
+  });
+}
+function motionHits(){
+  const hit = new Set(); activeZones = new Set(); mo.bbox = null; mo.ratio = 0;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return hit;
+  const W = MW, H = Math.max(1, Math.round(MW * vh / vw));
+  if (mc.width !== W || mc.height !== H){ mc.width = W; mc.height = H; mo.prev = null; }
+  mctx.drawImage(video, 0, 0, W, H);                 // 取自 video（不含畫面上的標示與時間戳記）
+  const d = mctx.getImageData(0, 0, W, H).data, N = W * H, cur = new Uint8Array(N);
+  for (let i = 0, j = 0; i < N; i++, j += 4) cur[i] = (d[j]*77 + d[j+1]*150 + d[j+2]*29) >> 8;
+  const key = (zones.length ? zones.map(z => z.id).join(',') : 'full') + '|' + W + 'x' + H;
+  if (mo.key !== key){ mo.key = key; mo.masks = buildMasks(W, H); }
+  const prev = mo.prev; mo.prev = cur;
+  if (!prev) return hit;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (const { z, m, n } of mo.masks){
+    if (!n) continue;
+    let c = 0, zx0 = W, zy0 = H, zx1 = -1, zy1 = -1;
+    for (let i = 0; i < N; i++){
+      if (m[i] && Math.abs(cur[i] - prev[i]) >= S.pix){
+        c++; const x = i % W, y = (i / W) | 0;
+        if (x < zx0) zx0 = x; if (x > zx1) zx1 = x; if (y < zy0) zy0 = y; if (y > zy1) zy1 = y;
+      }
+    }
+    if (c >= Math.max(4, n * S.area / 100)){
+      hit.add(z.name); activeZones.add(z.id); mo.ratio = Math.max(mo.ratio, c / n);
+      if (zx0 < x0) x0 = zx0; if (zy0 < y0) y0 = zy0; if (zx1 > x1) x1 = zx1; if (zy1 > y1) y1 = zy1;
+    }
+  }
+  if (x1 >= 0) mo.bbox = { x0, y0, x1, y1, W, H };
+  return hit;
+}
+
+/* ---------- 「有人進入」判定 ---------- */
+function personHits(W, H){
+  const hitNames = new Set(); activeZones = new Set();
+  for (const d of dets){
+    if (d.cls !== 'person') continue;
+    for (const z of (zones.length ? zones : [FULL])){
+      const poly = z.pts.map(p => [p[0]*W, p[1]*H]);
+      let hit;
+      if (z.full) hit = true;
+      else if (S.point === 'foot') hit = pointInPoly([d.x + d.w/2, d.y + d.h], poly);
+      else if (S.point === 'center') hit = pointInPoly([d.x + d.w/2, d.y + d.h/2], poly);
+      else hit = bboxHitsPoly(d, poly);
+      if (hit){ d.hit = true; hitNames.add(z.name); activeZones.add(z.id); }
+    }
+  }
+  return hitNames;
+}
+
+function runDetect(now){
+  lastDetect = now;
+  const W = canvas.width, H = canvas.height;
+  // 物體辨識：畫面標示名稱；「有人進入」模式也用它判定
+  dets = [];
+  if (detector){
+    let res = null;
+    try { res = detector.detectForVideo(video, now); } catch (e) { log('偵測錯誤：' + (e.message || e), 'err'); }
+    if (res){
+      const vw = video.videoWidth || W, vh = video.videoHeight || H;
+      const sx = W / vw, sy = H / vh;
+      dets = res.detections
+        .filter(d => d.categories[0] && d.categories[0].score >= S.score && d.categories[0].categoryName !== '???')
+        .map(d => {
+          const c = d.categories[0], en = (c.categoryName || '').toLowerCase();
+          return { x:d.boundingBox.originX*sx, y:d.boundingBox.originY*sy, w:d.boundingBox.width*sx, h:d.boundingBox.height*sy,
+                   score:c.score, cls:en, name: ZH[en] || c.categoryName, hit:false };
+        });
+    }
+  }
+  const hitNames = S.trigger === 'person' ? personHits(W, H) : motionHits();
+  updateEvent(hitNames, now);
+}
+
+/* ---------- 事件狀態機 ---------- */
+function updateEvent(hitNames, now){
+  const hit = hitNames.size > 0;
+  if (hit){ ev.lastIn = now; hitNames.forEach(n => ev.zoneNames.add(n)); }
+  if (ev.state === 'idle'){
+    if (hit && now >= ev.cooldownUntil){
+      ev.state = 'pending'; ev.enteredAt = now; ev.zoneNames = new Set(hitNames);
+      if (!startRec()){ ev.state = 'idle'; ev.cooldownUntil = now + 5000; return; }
+      if (S.dwell <= 0) confirmEvent();
+    }
+  } else if (ev.state === 'pending'){
+    if (now - ev.lastIn > FLICKER_MS){ cancelRec(); ev.state = 'idle'; }
+    else if (ev.lastIn - ev.enteredAt >= S.dwell * 1000) confirmEvent();   // 以「實際在區內的時間」計算停留
+  } else if (ev.state === 'recording'){
+    if (now - ev.lastIn > S.post * 1000 || now - ev.rec.t0 > S.max * 1000) finishRec();
+  }
+  setPill();
+}
+function confirmEvent(){
+  ev.state = 'recording';
+  if (ev.gif){ ev.gif.confirmed = true; ev.gif.zones = [...ev.zoneNames]; flushGif(ev.gif); }
+  log(S.trigger === 'person' ? `警示：有人進入 ${[...ev.zoneNames].join('、')}，開始錄影` : `警示：${[...ev.zoneNames].join('、')} 畫面有變化，開始錄影`, 'err');
+}
+
+/* ---------- 錄影 ---------- */
+function pickMime(hasAudio){
+  const c = hasAudio
+    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  return c.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+}
+function startRec(){
+  if (!window.MediaRecorder){ log('此瀏覽器不支援 MediaRecorder', 'err'); return false; }
+  try {
+    outStream = outStream || canvas.captureStream(30);
+    const audio = recAudioTrack();
+    const recStream = audio ? new MediaStream([...outStream.getVideoTracks(), audio]) : outStream;
+    const mime = pickMime(!!audio);
+    const rec = new MediaRecorder(recStream, { videoBitsPerSecond:2000000, ...(audio ? { audioBitsPerSecond:128000 } : {}), ...(mime ? { mimeType:mime } : {}) });
+    const r = { rec, chunks:[], mime: rec.mimeType || mime || 'video/webm', t0: performance.now(), tEnd:0, date:new Date(), discard:false, zones:[], w:canvas.width, h:canvas.height, trig:S.trigger, audio:!!audio };
+    rec.onerror = e => log('錄影錯誤：' + (e.error?.name || '') + ' ' + (e.error?.message || ''), 'err');
+    rec.ondataavailable = e => { if (e.data && e.data.size) r.chunks.push(e.data); };
+    rec.onstop = () => onRecStop(r);
+    rec.start(1000);
+    ev.rec = r;
+    ev.gif = startGif(r.t0, r.date);
+    return true;
+  } catch (e) { log('無法開始錄影：' + (e.message || e), 'err'); return false; }
+}
+function stopRecorder(r){ try { if (r.rec.state !== 'inactive') r.rec.stop(); } catch {} }
+function cancelRec(){
+  const r = ev.rec; ev.rec = null; if (r){ r.discard = true; stopRecorder(r); }
+  if (ev.gif){ gifJobs.delete(ev.gif); ev.gif = null; }   // 未確認的事件不傳 GIF
+}
+function finishRec(){
+  const r = ev.rec; ev.rec = null;
+  ev.state = 'idle'; ev.cooldownUntil = performance.now() + S.cool * 1000;
+  ev.gif = null;                 // GIF 不受錄影結束影響，仍拍滿 5 秒
+  if (!r) return;
+  r.tEnd = performance.now(); r.zones = [...ev.zoneNames];
+  stopRecorder(r);
+}
+function onRecStop(r){
+  if (r.discard) return;
+  if (!r.chunks.length){ log('錄影沒有資料', 'err'); return; }
+  const type = r.mime;
+  const blob = new Blob(r.chunks, { type });
+  const clip = {
+    id: ++clipSeq, name: `alert_${fmtStamp(r.date)}.${type.includes('mp4') ? 'mp4' : 'webm'}`,
+    blob, url: URL.createObjectURL(blob), mime: type, dur: (r.tEnd - r.t0) / 1000, size: blob.size,
+    date: r.date, zones: r.zones, w: r.w, h: r.h, trig: r.trig, audio: r.audio, status: '', cls: ''
+  };
+  addClip(clip);
+  log(`錄影完成：${clip.name}（${clip.dur.toFixed(1)} 秒，${fmtSize(clip.size)}）`, 'ok');
+  if (S.autoTg && (S.tgSend !== 'gif' || gifFailed)) sendClip(clip, true);   // GIF 做不出來時改傳影片
+}
+function addClip(clip){
+  clips.unshift(clip);
+  while (clips.length > KEEP) URL.revokeObjectURL(clips.pop().url);
+  renderClips();
+}
+
+/* ---------- GIF（觸發起 5 秒） ---------- */
+const gifJobs = new Set();
+let gifLib = null, gifFailed = false;
+const loadGifLib = () => gifLib ||= import(GIFENC_URL).catch(e => { gifLib = null; gifFailed = true; throw e; });
+function startGif(t0, date){
+  if (S.tgSend === 'video') return null;
+  const w = Math.min(GIF_W, canvas.width), h = Math.round(canvas.height * w / canvas.width);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const job = { w, h, ctx:c.getContext('2d', { willReadFrequently:true }), frames:[], t0, next:t0, date, zones:[], trig:S.trigger, confirmed:false, ready:false };
+  gifJobs.add(job);
+  return job;
+}
+function captureGif(now){                       // 畫完標示後擷取，GIF 上看得到物體標籤
+  for (const job of gifJobs){
+    if (job.ready) continue;
+    if (now - job.t0 >= GIF_SEC * 1000){ job.ready = true; flushGif(job); continue; }
+    if (now < job.next) continue;
+    job.ctx.drawImage(canvas, 0, 0, job.w, job.h);
+    job.frames.push({ t:now, data:job.ctx.getImageData(0, 0, job.w, job.h).data });
+    job.next += 1000 / GIF_FPS;
+    if (job.next < now) job.next = now + 1000 / GIF_FPS;
+  }
+}
+function flushGif(job){
+  if (!job.ready || !job.confirmed || !gifJobs.delete(job)) return;
+  makeGif(job);
+}
+async function makeGif(job){
+  const fr = job.frames;
+  if (!fr.length) return;
+  try {
+    const { GIFEncoder, quantize, applyPalette } = await loadGifLib();
+    const gif = GIFEncoder();
+    for (let i = 0; i < fr.length; i++){
+      const palette = quantize(fr[i].data, 256);
+      const delay = i + 1 < fr.length ? fr[i+1].t - fr[i].t : 1000 / GIF_FPS;
+      gif.writeFrame(applyPalette(fr[i].data, palette), job.w, job.h, { palette, delay });
+      await new Promise(r => setTimeout(r));    // 讓出主執行緒，偵測與錄影不中斷
+    }
+    gif.finish();
+    const blob = new Blob([gif.bytes()], { type:'image/gif' });
+    const clip = {
+      id: ++clipSeq, name: `alert_${fmtStamp(job.date)}.gif`, blob, url: URL.createObjectURL(blob), mime: 'image/gif',
+      dur: (fr[fr.length-1].t - fr[0].t) / 1000 + 1 / GIF_FPS, size: blob.size,
+      date: job.date, zones: job.zones, w: job.w, h: job.h, trig: job.trig, audio: false, status: '', cls: ''
+    };
+    gifFailed = false;
+    addClip(clip);
+    log(`GIF 完成：${clip.name}（${fr.length} 張，${fmtSize(clip.size)}）`, 'ok');
+    if (S.autoTg) sendClip(clip, true);
+  } catch (e) {
+    gifFailed = true;
+    log('GIF 製作失敗：' + (e.message || e) + '，改傳影片', 'err');
+  }
+}
+function downloadClip(clip){
+  const a = document.createElement('a');
+  a.href = clip.url; a.download = clip.name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- Telegram ---------- */
+async function tgCall(method, body){
+  if (!TG.token) throw new Error('尚未填入 Bot Token');
+  const isForm = body instanceof FormData;
+  const res = await fetch(`https://api.telegram.org/bot${TG.token}/${method}`, {
+    method:'POST',
+    headers: isForm ? undefined : { 'Content-Type':'application/json' },
+    body: isForm ? body : JSON.stringify(body || {})
+  });
+  let j; try { j = await res.json(); } catch { throw new Error('HTTP ' + res.status); }
+  if (!j.ok) throw new Error(j.description || ('HTTP ' + res.status));
+  return j.result;
+}
+async function sendClip(clip, auto=false){
+  if (!TG.token || !TG.chat){
+    log(auto ? '未設定 Telegram Token / Chat ID，略過傳送' : '請先填入 Telegram Token 與 Chat ID', auto ? '' : 'err');
+    return;
+  }
+  if (clip.size > TG_MAX){
+    clip.status = '超過 Telegram 50 MB 上限'; clip.cls = 'status-err'; renderClips();
+    log(`${clip.name} 超過 50 MB，無法透過 Bot 傳送`, 'err'); return;
+  }
+  clip.status = '傳送中…'; clip.cls = 'status-run'; renderClips();
+  try {
+    const isMp4 = clip.mime.includes('mp4'), isGif = clip.mime === 'image/gif';
+    const f = new FormData();
+    f.append('chat_id', TG.chat);
+    f.append('caption', `⚠️ 警示區${clip.trig === 'person' ? '偵測到人' : '畫面有變化'}\n區域：${clip.zones.join('、') || '-'}\n時間：${fmtTime(clip.date)}\n長度：${clip.dur.toFixed(0)} 秒`);
+    const file = new File([clip.blob], clip.name, { type: clip.mime.split(';')[0] });
+    let method;
+    if (isGif){
+      f.append('animation', file); f.append('width', clip.w); f.append('height', clip.h);
+      method = 'sendAnimation';
+    } else if (isMp4){
+      f.append('video', file); f.append('supports_streaming', 'true');
+      f.append('width', clip.w); f.append('height', clip.h); f.append('duration', Math.max(1, Math.round(clip.dur)));
+      method = 'sendVideo';
+    } else { f.append('document', file); method = 'sendDocument'; }
+    await tgCall(method, f);
+    clip.status = isMp4 || isGif ? '已傳送 Telegram' : '已傳送 Telegram（檔案形式）'; clip.cls = 'status-ok';
+    log(`Telegram 已傳送：${clip.name}`, 'ok');
+  } catch (e) {
+    clip.status = '傳送失敗：' + (e.message || e); clip.cls = 'status-err';
+    log('Telegram 傳送失敗：' + (e.message || e), 'err');
+  }
+  renderClips();
+}
+$('btnTest').addEventListener('click', async () => {
+  if (!TG.token || !TG.chat){ log('請先填入 Token 與 Chat ID', 'err'); return; }
+  try { await tgCall('sendMessage', { chat_id: TG.chat, text: '✅ 測試訊息：人體偵測警示區已連線' }); log('Telegram 測試訊息已送出', 'ok'); }
+  catch (e) { log('Telegram 測試失敗：' + (e.message || e), 'err'); }
+});
+$('btnChat').addEventListener('click', async () => {
+  const box = $('chatPick'); box.innerHTML = '';
+  try {
+    const ups = await tgCall('getUpdates', { limit: 100 });
+    const seen = new Map();
+    for (const u of ups){
+      const m = u.message || u.edited_message || u.channel_post || u.my_chat_member;
+      const c = m && m.chat; if (c) seen.set(c.id, c);
+    }
+    if (!seen.size){ log('找不到對話：請先用 Telegram 對你的 Bot 傳一則訊息或按 Start，再按一次', 'err'); return; }
+    seen.forEach((c, id) => {
+      const b = document.createElement('button');
+      b.className = 'btn sm';
+      b.textContent = `${[c.first_name, c.last_name].filter(Boolean).join(' ') || c.title || c.username || '對話'}（${id}）`;
+      b.addEventListener('click', () => { $('tgChat').value = id; TG.chat = String(id); save('pz.tg', TG); log('已填入 Chat ID ' + id, 'ok'); });
+      box.appendChild(b);
+    });
+    log('已列出對話，請點選要接收的人');
+  } catch (e) { log('取得 Chat ID 失敗：' + (e.message || e), 'err'); }
+});
+
+/* ---------- 錄影清單 ---------- */
+function renderClips(){
+  const ul = $('clipList'); ul.innerHTML = '';
+  if (!clips.length){ ul.innerHTML = '<li class="empty">尚無錄影</li>'; return; }
+  for (const c of clips){
+    const li = document.createElement('li');
+    const g = document.createElement('div'); g.className = 'grow';
+    const n = document.createElement('div'); n.textContent = c.name; n.style.overflow = 'hidden'; n.style.textOverflow = 'ellipsis';
+    const s = document.createElement('span'); s.className = 'sub'; s.textContent = `${c.dur.toFixed(1)} 秒・${fmtSize(c.size)}・${c.mime === 'image/gif' ? 'GIF' : c.audio ? '有聲音' : '無聲音'}`;
+    g.append(n, s);
+    if (c.status){ const t = document.createElement('span'); t.className = 'sub ' + c.cls; t.textContent = c.status; g.appendChild(t); }
+    const b1 = document.createElement('button'); b1.className = 'btn sm'; b1.textContent = '下載'; b1.onclick = () => downloadClip(c);
+    const b2 = document.createElement('button'); b2.className = 'btn sm'; b2.textContent = 'Telegram'; b2.onclick = () => sendClip(c);
+    li.append(g, b1, b2); ul.appendChild(li);
+  }
+}
+
+/* ---------- 警示區繪製 ---------- */
+function toNorm(e){
+  const r = canvas.getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+}
+function setDrawing(on){
+  drawing = on ? [] : null; mouse = null;
+  canvas.classList.toggle('drawing', on);
+  $('corner').hidden = on;
+  $('btnAdd').hidden = on; $('btnDone').hidden = !on; $('btnCancel').hidden = !on;
+  $('drawHint').textContent = on
+    ? '點選畫面加入頂點；點回起點、按 Enter 或「完成」即可封閉；右鍵復原上一點，Esc 取消。'
+    : '按「繪製警示區」後，在畫面上依序點選多邊形頂點。';
+}
+function finishZone(){
+  if (!drawing) return;
+  if (drawing.length < 3){ log('至少需要 3 個頂點', 'err'); return; }
+  const n = zones.reduce((m, z) => Math.max(m, parseInt(z.name.replace(/\D/g, '')) || 0), 0) + 1;
+  zones.push({ id: Date.now() + Math.random(), name: `區域 ${n}`, pts: drawing });
+  save('pz.zones.v1', zones); renderZones(); setDrawing(false);
+  log(`已新增 區域 ${n}`, 'ok');
+}
+canvas.addEventListener('click', e => {
+  if (!drawing) return;
+  const p = toNorm(e);
+  if (drawing.length >= 3){
+    const r = canvas.getBoundingClientRect();
+    const dx = (p[0] - drawing[0][0]) * r.width, dy = (p[1] - drawing[0][1]) * r.height;
+    if (Math.hypot(dx, dy) < 14){ finishZone(); return; }
+  }
+  drawing.push(p);
+});
+canvas.addEventListener('mousemove', e => { if (drawing) mouse = toNorm(e); });
+canvas.addEventListener('mouseleave', () => { mouse = null; });
+canvas.addEventListener('contextmenu', e => { if (drawing){ e.preventDefault(); drawing.pop(); } });
+document.addEventListener('keydown', e => {
+  if (!drawing) return;
+  if (e.key === 'Enter') finishZone();
+  if (e.key === 'Escape') setDrawing(false);
+});
+$('btnAdd').addEventListener('click', () => setDrawing(true));
+$('btnDone').addEventListener('click', finishZone);
+$('btnCancel').addEventListener('click', () => setDrawing(false));
+function renderZones(){
+  const ul = $('zoneList'); ul.innerHTML = '';
+  zones.forEach(z => {
+    const li = document.createElement('li');
+    const n = document.createElement('span'); n.className = 'grow'; n.textContent = `${z.name}（${z.pts.length} 點）`;
+    const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = '刪除';
+    b.onclick = () => { zones = zones.filter(x => x.id !== z.id); save('pz.zones.v1', zones); renderZones(); };
+    li.append(n, b); ul.appendChild(li);
+  });
+}
+
+/* ---------- 繪製 ---------- */
+function drawOverlay(now){
+  const W = canvas.width, H = canvas.height, k = W / 1280;
+  const kd = W / (canvas.clientWidth || W);        // 畫布像素 ÷ 螢幕 CSS 像素
+  const lab = Math.max(28 * k, 18 * kd);           // 物體標籤字級：隨視窗等比放大，螢幕上至少 18px
+  ctx.lineJoin = 'round';
+  // 警示區
+  for (const z of zones){
+    const act = activeZones.has(z.id);
+    ctx.beginPath();
+    z.pts.forEach((p, i) => i ? ctx.lineTo(p[0]*W, p[1]*H) : ctx.moveTo(p[0]*W, p[1]*H));
+    ctx.closePath();
+    ctx.fillStyle = act ? 'rgba(255,90,95,.30)' : 'rgba(245,165,36,.18)';
+    ctx.strokeStyle = act ? '#ff5a5f' : '#f5a524';
+    ctx.lineWidth = 2.5 * k; ctx.fill(); ctx.stroke();
+    ctx.font = `600 ${15*k}px sans-serif`; ctx.fillStyle = act ? '#ff5a5f' : '#f5a524';
+    ctx.fillText(z.name, z.pts[0][0]*W + 6*k, z.pts[0][1]*H + 20*k);
+  }
+  // 未設定警示區：整個畫面為警示區（虛線邊框）
+  if (!zones.length && stream && !drawing){
+    const act = activeZones.has(FULL.id), c = act ? '#ff5a5f' : '#f5a524';
+    ctx.save(); ctx.setLineDash([12*k, 8*k]); ctx.strokeStyle = c; ctx.lineWidth = 2*k;
+    ctx.strokeRect(3*k, 3*k, W - 6*k, H - 6*k); ctx.restore();
+    ctx.font = `600 ${15*k}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; ctx.fillStyle = c;
+    ctx.fillText('警示區：全畫面（尚未設定警示區）', 14*k, H - 14*k);
+  }
+  // 變化區域（畫面有變化模式）
+  if (monitoring && S.trigger === 'motion' && mo.bbox){
+    const b = mo.bbox, sx = W / b.W, sy = H / b.H;
+    const x = Math.max(0, (b.x0 - 1) * sx), y = Math.max(0, (b.y0 - 1) * sy);
+    const w = Math.min(W - x, (b.x1 - b.x0 + 3) * sx), h = Math.min(H - y, (b.y1 - b.y0 + 3) * sy);
+    ctx.strokeStyle = '#ff5a5f'; ctx.lineWidth = 2.5 * k;
+    ctx.save(); ctx.setLineDash([8*k, 6*k]); ctx.strokeRect(x, y, w, h); ctx.restore();
+  }
+  // 偵測框
+  for (const d of dets){
+    const isP = d.cls === 'person';
+    const c = isP ? (d.hit ? '#ff5a5f' : '#3ddc97') : '#4cc2ff';
+    ctx.strokeStyle = c; ctx.lineWidth = (isP ? 3.5 : 2.5) * k; ctx.strokeRect(d.x, d.y, d.w, d.h);
+    const label = `${d.name} ${Math.round(d.score*100)}%`;
+    ctx.save();
+    ctx.font = `700 ${lab}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; ctx.textBaseline = 'middle';
+    const lh = lab * 1.35, tw = ctx.measureText(label).width + lab * 0.7;
+    const lx = Math.max(0, Math.min(d.x, W - tw)), ly = d.y - lh >= 0 ? d.y - lh : d.y;   // 上方放不下就放到框內
+    ctx.fillStyle = c; ctx.fillRect(lx, ly, tw, lh);
+    ctx.fillStyle = '#04120c'; ctx.fillText(label, lx + lab * 0.35, ly + lh / 2);
+    ctx.restore();
+    if (isP && S.point === 'foot'){ ctx.fillStyle = c; ctx.beginPath(); ctx.arc(d.x + d.w/2, d.y + d.h, 7*k, 0, 7); ctx.fill(); }
+  }
+  // 繪製中
+  if (drawing && drawing.length){
+    ctx.strokeStyle = '#4cc2ff'; ctx.fillStyle = '#4cc2ff'; ctx.lineWidth = 2.5 * k;
+    ctx.beginPath();
+    drawing.forEach((p, i) => i ? ctx.lineTo(p[0]*W, p[1]*H) : ctx.moveTo(p[0]*W, p[1]*H));
+    if (mouse) ctx.lineTo(mouse[0]*W, mouse[1]*H);
+    ctx.stroke();
+    drawing.forEach((p, i) => { ctx.beginPath(); ctx.arc(p[0]*W, p[1]*H, (i ? 5 : 8)*k, 0, 7); ctx.fill(); });
+  }
+  // 時間戳記與錄影標示（右下角，字型大小同物體標籤）
+  const rec = ev.state === 'recording' || ev.state === 'pending';
+  ctx.save();
+  ctx.font = `700 ${lab}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; ctx.textBaseline = 'middle';
+  const ts = fmtTime(new Date()), tw = ctx.measureText(ts).width, gap = lab * 0.35;
+  const bw = tw + gap * 2 + (rec ? lab * 0.95 + ctx.measureText('REC').width : 0), bh = lab * 1.35;
+  const bx = W - bw - 12*k, by = H - bh - 12*k;          // 12k：避開錄影中的紅色外框
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = '#fff'; ctx.fillText(ts, bx + gap, by + bh/2);
+  if (rec){
+    const cx = bx + gap + tw + lab * 0.6;
+    ctx.fillStyle = '#ff5a5f'; ctx.beginPath(); ctx.arc(cx, by + bh/2, lab * 0.22, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText('REC', cx + lab * 0.35, by + bh/2);
+  }
+  ctx.restore();
+  if (ev.state === 'recording' && Math.floor(now / 400) % 2 === 0){
+    ctx.strokeStyle = '#ff5a5f'; ctx.lineWidth = 8 * k; ctx.strokeRect(4*k, 4*k, W - 8*k, H - 8*k);
+  }
+}
+function loop(now){
+  requestAnimationFrame(loop);
+  if (stream && video.readyState >= 2 && video.videoWidth){
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight){
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight; fit();
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    if (monitoring && now - lastDetect >= DETECT_MS) runDetect(now);
+  } else {
+    ctx.fillStyle = '#0b0f14'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#5b6677'; ctx.font = `${22*canvas.width/1280}px sans-serif`; ctx.textAlign = 'center';
+    ctx.fillText(stream ? '等待影像…' : '尚未啟動影像來源', canvas.width/2, canvas.height/2); ctx.textAlign = 'left';
+  }
+  drawOverlay(now);
+  captureGif(now);
+}
+
+/* ---------- 初始化 ---------- */
+renderZones(); renderClips(); setPill();
+requestAnimationFrame(loop);
+log('就緒：按右上角「啟動鏡頭」或「擷取分頁」，再「開始監控」；未設定警示區時，整個畫面都是警示區');
+</script>
+</body>
+</html>
