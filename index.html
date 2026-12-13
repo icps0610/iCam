@@ -75,6 +75,11 @@ select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .field.full{grid-column:1/-1}
 .app[data-trig="motion"] .only-person{display:none}
 .app[data-trig="person"] .only-motion{display:none}
+.app[data-trig="cont"] .only-person,.app[data-trig="cont"] .only-motion,.app[data-trig="cont"] .only-event{display:none}
+.app:not([data-trig="cont"]) .only-cont{display:none}
+.app[data-speed="normal"] .only-lapse{display:none}
+.app[data-speed="lapse"] .only-normal{display:none}
+select:disabled,input:disabled{opacity:.45;cursor:not-allowed}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)}
 .check input{width:16px;height:16px;accent-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
@@ -136,7 +141,7 @@ details[open] summary{margin-bottom:10px}
       <p class="hint">擷取分頁（桌面版 Chrome / Edge）：直播請開在另一個視窗，選取該分頁後，在直播分頁按 F（YouTube 全螢幕）讓畫面只剩影片，並讓 iCam 視窗保持可見。</p>
     </section>
 
-    <section>
+    <section class="only-event">
       <h2>警示區</h2>
       <div class="row">
         <button id="btnAdd" class="btn">＋ 繪製警示區</button>
@@ -155,7 +160,23 @@ details[open] summary{margin-bottom:10px}
             <select data-k="trigger">
               <option value="motion">移動錄影</option>
               <option value="person">有人進入</option>
+              <option value="cont">持續錄影</option>
             </select>
+          </label>
+          <label class="field full only-cont">錄影方式
+            <select data-k="speed">
+              <option value="normal">一般（含聲音）</option>
+              <option value="lapse">縮時（無聲音）</option>
+            </select>
+          </label>
+          <label class="field only-cont only-normal">分段長度（分鐘，0＝不分段）
+            <input type="number" data-k="seg" min="0" step="1">
+          </label>
+          <label class="field only-cont only-lapse">分段長度（分鐘，0＝不分段）
+            <input type="number" data-k="lapseMin" min="0" step="1">
+          </label>
+          <label class="field only-cont only-lapse">擷取間隔（秒）
+            <input type="number" data-k="lapseSec" min="60" step="60">
           </label>
           <label class="field only-motion">像素變化門檻（越小越敏感）
             <input type="number" data-k="pix" min="5" max="100" step="5">
@@ -173,23 +194,25 @@ details[open] summary{margin-bottom:10px}
               <option value="overlap">框與警示區有重疊</option>
             </select>
           </label>
-          <label class="field">持續秒數（0＝立即）
+          <label class="field only-event">持續秒數（0＝立即）
             <input type="number" data-k="dwell" min="0" step="0.5">
           </label>
-          <label class="field">離開後續錄（秒）
+          <label class="field only-event">離開後續錄（秒）
             <input type="number" data-k="post" min="0" step="1">
           </label>
-          <label class="field">單段最長（秒）
+          <label class="field only-event">單段最長（秒）
             <input type="number" data-k="max" min="5" step="5">
           </label>
-          <label class="field">事件冷卻（秒）
+          <label class="field only-event">事件冷卻（秒）
             <input type="number" data-k="cool" min="0" step="1">
           </label>
         </div>
-      <label class="check"><input type="checkbox" data-k="autoTg"> 偵測到時自動傳 GIF 到 Telegram（前 5 秒）</label>
+      <label class="check only-event"><input type="checkbox" data-k="autoTg"> 偵測到時自動傳 GIF 到 Telegram（前 5 秒）</label>
+      <label class="check only-cont"><input type="checkbox" data-k="autoDl"> 每段完成後自動下載</label>
+      <p class="hint only-cont">按「開始錄影」後持續錄到按下「停止錄影」。瀏覽器詢問是否允許下載多個檔案時請選「允許」。不分段或未自動下載時，影片會留在記憶體，清單最多保留 20 段。</p>
     </section>
 
-    <section>
+    <section class="only-event">
       <h2>Telegram</h2>
       <input id="tgToken" type="password" placeholder="Bot Token（BotFather 取得）" autocomplete="off" spellcheck="false">
       <div class="row">
@@ -221,6 +244,8 @@ const TG_MAX = 50 * 1024 * 1024;  // Telegram Bot 檔案上限
 const KEEP = 20;                  // 清單最多保留幾段
 const GIFENC_URL = 'https://cdn.jsdelivr.net/npm/gifenc@1.0.3/dist/gifenc.esm.js';
 const GIF_SEC = 5, GIF_FPS = 5, GIF_W = 480;   // GIF：觸發起秒數、每秒張數、寬度上限
+const MB_URL = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.7/dist/bundles/mediabunny.min.mjs';   // 縮時影片封裝
+const LAPSE_FPS = 30, LAPSE_BPS = 4000000;     // 縮時影片：播放張數、位元率
 
 /* ---------- 物體中文名稱（COCO 80 類） ---------- */
 const ZH = {
@@ -280,7 +305,7 @@ function bboxHitsPoly(b, poly){
 }
 
 /* ---------- 狀態 ---------- */
-const DEF = { trigger:'motion', pix:25, area:1, score:0.5, point:'foot', dwell:1, post:5, max:60, cool:10, autoTg:true };
+const DEF = { trigger:'motion', pix:25, area:1, score:0.5, point:'foot', dwell:1, post:5, max:60, cool:10, autoTg:true, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
 const S  = Object.assign({}, DEF, load('pz.settings', {}));
 const TG = Object.assign({ token:'', chat:'' }, load('pz.tg', {}));
 const FULL = { id:'__full', name:'全畫面', full:true, pts:[[0,0],[1,0],[1,1],[0,1]] };   // 未設定警示區時，整個畫面視為警示區
@@ -294,6 +319,7 @@ let micSel = load('pz.mic', 'auto');        // 音源：'auto' 跟隨影像、'n
 const RAW_AUDIO = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };   // 監控用途：保留環境聲
 let monitoring = false, wakeLock = null;
 let rot = load('pz.rot', 0);                 // 鏡頭畫面逆時針旋轉角度：0、90、180、270
+let cont = null;                             // 持續錄影中的狀態：{ lapse, seg, retryAt }
 let dets = [], activeZones = new Set(), lastDetect = 0;
 let clips = [], clipSeq = 0;
 const ev = { state:'idle', enteredAt:0, lastIn:0, rec:null, gif:null, zoneNames:new Set(), cooldownUntil:0 };
@@ -312,11 +338,19 @@ document.querySelectorAll('[data-k]').forEach(el => {
     } else S[k] = el.value;
     save('pz.settings', S);
     if (k === 'score') $('scoreVal').textContent = S.score.toFixed(2);
-    if (k === 'trigger'){ applyTrig(); mo.prev = null; }
+    if (k === 'trigger' || k === 'speed') applyTrig();
+    if (k === 'trigger'){
+      mo.prev = null;
+      if (S.trigger === 'cont'){
+        if (drawing) setDrawing(false);
+        stopMonitor();                        // 監控中改成持續錄影：先停止監控
+      }
+      syncMonBtn();
+    }
   });
 });
 $('scoreVal').textContent = S.score.toFixed(2);
-function applyTrig(){ document.querySelector('.app').dataset.trig = S.trigger; }
+function applyTrig(){ Object.assign(document.querySelector('.app').dataset, { trig:S.trigger, speed:S.speed }); }
 applyTrig();
 $('tgToken').value = TG.token;
 $('tgChat').value = TG.chat;
@@ -375,6 +409,7 @@ function setPill(){
   let text;
   if (!stream) text = '未啟動';
   else if (!monitoring) text = source === 'tab' ? '分頁擷取中' : '鏡頭已啟動';
+  else if (cont) text = cont.lapse ? '縮時錄影中' : '持續錄影中';
   else if (ev.state === 'recording') text = '警示中・錄影中';
   else if (ev.state === 'pending') text = '確認中';
   else text = '監控中';
@@ -472,6 +507,7 @@ function recAudioTrack(){
 $('mic').addEventListener('change', async () => {
   micSel = $('mic').value; save('pz.mic', micSel);
   if (stream) await setupAudio();
+  if (cont && !cont.lapse) cutSeg();           // 換音源：接新的一段
 });
 refreshMics();
 
@@ -625,28 +661,49 @@ async function ensureDetector(){
 }
 
 /* ---------- 監控 ---------- */
+function syncMonBtn(){
+  $('btnMon').textContent = (monitoring ? '停止' : '開始') + (S.trigger === 'cont' ? '錄影' : '監控');
+  $('btnMon').classList.toggle('danger', monitoring);
+}
 async function startMonitor(){
   if (!stream) return;
+  let lapse = null;
+  if (S.trigger === 'cont'){
+    const src = stream;
+    $('btnMon').disabled = true;
+    try {
+      if (S.speed === 'lapse') lapse = await prepareLapse();
+      else if (!window.MediaRecorder) throw new Error('此瀏覽器不支援 MediaRecorder');
+    } catch (e) { log('無法開始錄影：' + (e.message || e), 'err'); return; }
+    finally { if (stream === src) $('btnMon').disabled = false; }
+    if (stream !== src || monitoring || S.trigger !== 'cont') return;   // 載入期間狀態已改變
+  }
   mo.prev = null;
   monitoring = true;
   ev.state = 'idle'; ev.cooldownUntil = 0;
-  $('btnMon').textContent = '停止監控';
-  $('btnMon').classList.add('danger');
+  if (S.trigger === 'cont'){ cont = { lapse, seg:null, retryAt:0 }; lockCont(true); }
+  syncMonBtn();
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
-  log(`開始監控（警示區 ${zones.length} 個）`, 'ok');
-  if (!zones.length) log('未設定警示區：整個畫面視為警示區');
-  loadGifLib().catch(e => log('GIF 模組載入失敗（' + (e.message || e) + '）', 'err'));
+  if (cont){
+    const min = cont.lapse ? S.lapseMin : S.seg;
+    log(`開始${cont.lapse ? `縮時錄影（每 ${lapseInterval()} 秒一張）` : '持續錄影'}，${min > 0 ? `每 ${min} 分鐘分段` : '不分段'}`, 'ok');
+  } else {
+    log(`開始監控（警示區 ${zones.length} 個）`, 'ok');
+    if (!zones.length) log('未設定警示區：整個畫面視為警示區');
+    loadGifLib().catch(e => log('GIF 模組載入失敗（' + (e.message || e) + '）', 'err'));
+  }
   setPill();
 }
 function stopMonitor(){
   if (!monitoring) return;
   if (ev.state === 'recording') finishRec(); else if (ev.state === 'pending') cancelRec();
   endGifJobs();
+  const wasCont = !!cont;
+  stopCont();
   monitoring = false; dets = []; activeZones = new Set(); mo.prev = null; ev.state = 'idle';
-  $('btnMon').textContent = '開始監控';
-  $('btnMon').classList.remove('danger');
+  syncMonBtn();
   try { wakeLock?.release(); } catch {} wakeLock = null;
-  log('監控已停止');
+  log(wasCont ? '錄影已停止' : '監控已停止');
   setPill();
 }
 $('btnMon').addEventListener('click', () => monitoring ? stopMonitor() : startMonitor());
@@ -747,6 +804,7 @@ function runDetect(now){
         });
     }
   }
+  if (S.trigger === 'cont'){ activeZones = new Set(); setPill(); return; }
   const hitNames = S.trigger === 'person' ? personHits(W, H) : motionHits();
   updateEvent(hitNames, now);
 }
@@ -782,19 +840,24 @@ function pickMime(hasAudio){
     : ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   return c.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
 }
+// 建立並啟動 MediaRecorder；停止時呼叫 onStop
+function newRecorder(onStop){
+  outStream = outStream || canvas.captureStream(30);
+  const audio = recAudioTrack();
+  const recStream = audio ? new MediaStream([...outStream.getVideoTracks(), audio]) : outStream;
+  const mime = pickMime(!!audio);
+  const rec = new MediaRecorder(recStream, { videoBitsPerSecond:2000000, ...(audio ? { audioBitsPerSecond:128000 } : {}), ...(mime ? { mimeType:mime } : {}) });
+  const r = { rec, chunks:[], mime: rec.mimeType || mime || 'video/webm', t0: performance.now(), tEnd:0, date:new Date(), discard:false, zones:[], w:canvas.width, h:canvas.height, trig:S.trigger, audio:!!audio };
+  rec.onerror = e => log('錄影錯誤：' + (e.error?.name || '') + ' ' + (e.error?.message || ''), 'err');
+  rec.ondataavailable = e => { if (e.data && e.data.size) r.chunks.push(e.data); };
+  rec.onstop = () => onStop(r);
+  rec.start(1000);
+  return r;
+}
 function startRec(){
   if (!window.MediaRecorder){ log('此瀏覽器不支援 MediaRecorder', 'err'); return false; }
   try {
-    outStream = outStream || canvas.captureStream(30);
-    const audio = recAudioTrack();
-    const recStream = audio ? new MediaStream([...outStream.getVideoTracks(), audio]) : outStream;
-    const mime = pickMime(!!audio);
-    const rec = new MediaRecorder(recStream, { videoBitsPerSecond:2000000, ...(audio ? { audioBitsPerSecond:128000 } : {}), ...(mime ? { mimeType:mime } : {}) });
-    const r = { rec, chunks:[], mime: rec.mimeType || mime || 'video/webm', t0: performance.now(), tEnd:0, date:new Date(), discard:false, zones:[], w:canvas.width, h:canvas.height, trig:S.trigger, audio:!!audio };
-    rec.onerror = e => log('錄影錯誤：' + (e.error?.name || '') + ' ' + (e.error?.message || ''), 'err');
-    rec.ondataavailable = e => { if (e.data && e.data.size) r.chunks.push(e.data); };
-    rec.onstop = () => onRecStop(r);
-    rec.start(1000);
+    const r = newRecorder(onRecStop);
     ev.rec = r;
     r.gif = ev.gif = startGif(r.t0, r.date);
     return true;
@@ -816,20 +879,102 @@ function finishRec(){
 function onRecStop(r){
   if (r.discard) return;
   if (!r.chunks.length){ log('錄影沒有資料', 'err'); return; }
-  const type = r.mime;
-  const blob = new Blob(r.chunks, { type });
+  const blob = new Blob(r.chunks, { type: r.mime });
+  saveVideo(blob, { dur: (r.tEnd - r.t0) / 1000, date: r.date, zones: r.zones, w: r.w, h: r.h, trig: r.trig, audio: r.audio, gif: r.gif });
+}
+function saveVideo(blob, info){
   const clip = {
-    id: ++clipSeq, name: `alert_${fmtStamp(r.date)}.${type.includes('mp4') ? 'mp4' : 'webm'}`,
-    blob, url: URL.createObjectURL(blob), mime: type, dur: (r.tEnd - r.t0) / 1000, size: blob.size,
-    date: r.date, zones: r.zones, w: r.w, h: r.h, trig: r.trig, audio: r.audio, gif: r.gif
+    id: ++clipSeq, name: `iCam_${fmtStamp(info.date)}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`,
+    blob, url: URL.createObjectURL(blob), mime: blob.type, size: blob.size, ...info
   };
+  if (clip.trig === 'cont' && S.autoDl){ downloadClip(clip); clip.saved = true; }
   addClip(clip);
-  log(`錄影完成：${clip.name}（${clip.dur.toFixed(1)} 秒，${fmtSize(clip.size)}）`, 'ok');
+  log(`錄影完成：${clip.name}（${clip.dur.toFixed(1)} 秒，${fmtSize(clip.size)}${clip.saved ? '，已自動下載' : ''}）`, 'ok');
 }
 function addClip(clip){
   clips.unshift(clip);
+  // 已自動下載的分段只保留最近 2 段在記憶體，其餘釋放
+  clips.filter(c => c.saved && c.url).slice(2).forEach(c => { URL.revokeObjectURL(c.url); c.blob = null; c.url = ''; });
   while (clips.length > KEEP) URL.revokeObjectURL(clips.pop().url);
   renderClips();
+}
+
+/* ---------- 持續錄影（一般／縮時） ---------- */
+let mbLib = null;
+const loadMb = () => mbLib ||= import(MB_URL).catch(e => { mbLib = null; throw e; });
+const lapseInterval = () => Math.max(0.5, S.lapseSec);
+async function prepareLapse(){
+  if (!window.VideoEncoder) throw new Error('此瀏覽器不支援縮時錄影（需 WebCodecs）');
+  const mb = await loadMb();
+  const codec = await mb.getFirstEncodableVideoCodec(['avc', 'vp9', 'av1', 'vp8'], { width: canvas.width & ~1, height: canvas.height & ~1, bitrate: LAPSE_BPS });
+  if (!codec) throw new Error('找不到可用的影片編碼器');
+  return { mb, codec };
+}
+function newLapseSeg(now){
+  const { mb, codec } = cont.lapse;
+  const c = document.createElement('canvas'); c.width = canvas.width & ~1; c.height = canvas.height & ~1;   // 編碼器需要偶數尺寸
+  const output = new mb.Output({ format: new mb.Mp4OutputFormat(), target: new mb.BufferTarget() });
+  const video = new mb.CanvasSource(c, { codec, bitrate: LAPSE_BPS });
+  output.addVideoTrack(video, { frameRate: LAPSE_FPS });
+  const seg = { isLapse:true, output, video, ctx:c.getContext('2d'), w:c.width, h:c.height, t0:now, next:now, date:new Date(), frames:0, busy:true, failed:false };
+  seg.queue = output.start().then(() => { seg.busy = false; }).catch(e => lapseError(seg, e));
+  return seg;
+}
+function lapseError(seg, e){
+  seg.failed = true; seg.busy = false;
+  log('縮時錄影錯誤：' + (e.message || e), 'err');
+  if (cont?.seg === seg){ cont.seg = null; cont.retryAt = performance.now() + 5000; }
+}
+function addLapseFrame(seg, now){
+  if (seg.busy || now < seg.next) return;
+  seg.busy = true;
+  seg.next += lapseInterval() * 1000;
+  if (seg.next < now) seg.next = now + lapseInterval() * 1000;
+  seg.ctx.drawImage(canvas, 0, 0);
+  seg.queue = seg.video.add(seg.frames / LAPSE_FPS, 1 / LAPSE_FPS)
+    .then(() => { seg.frames++; seg.busy = false; })
+    .catch(e => lapseError(seg, e));
+}
+async function endLapseSeg(seg){
+  try {
+    await seg.queue;
+    if (seg.failed || !seg.frames){ await seg.output.cancel(); return; }
+    await seg.output.finalize();
+    const blob = new Blob([seg.output.target.buffer], { type:'video/mp4' });
+    saveVideo(blob, { dur: seg.frames / LAPSE_FPS, date: seg.date, zones: [], w: seg.w, h: seg.h, trig:'cont', audio:false, lapse:true });
+  } catch (e) { log('縮時影片製作失敗：' + (e.message || e), 'err'); }
+}
+function onContStop(r){
+  if (cont?.seg === r){ cont.seg = null; cont.retryAt = performance.now() + 5000; }   // 錄影器意外停止，稍後重開
+  r.tEnd ||= performance.now();
+  onRecStop(r);
+}
+function startSeg(now){
+  try { return cont.lapse ? newLapseSeg(now) : newRecorder(onContStop); }
+  catch (e) { log('無法開始錄影：' + (e.message || e), 'err'); cont.retryAt = now + 5000; return null; }
+}
+function endSeg(seg){
+  if (seg.isLapse) endLapseSeg(seg);
+  else { seg.tEnd = performance.now(); stopRecorder(seg); }
+}
+// 結束目前分段（畫面尺寸或音源改變、停止錄影），下一個影格自動接新段
+function cutSeg(){
+  const seg = cont?.seg;
+  if (!seg) return;
+  cont.seg = null; endSeg(seg);
+}
+function contTick(now){
+  const seg = cont.seg, limit = (cont.lapse ? S.lapseMin : S.seg) * 60000;
+  if (!seg){ if (now >= cont.retryAt) cont.seg = startSeg(now); }
+  else if (limit > 0 && now - seg.t0 >= limit){ cont.seg = startSeg(now); endSeg(seg); }   // 先開新段再停舊段，不漏畫面
+  if (cont.lapse && cont.seg) addLapseFrame(cont.seg, now);
+}
+function lockCont(on){
+  document.querySelectorAll('[data-k="speed"],[data-k="seg"],[data-k="lapseMin"],[data-k="lapseSec"],[data-k="trigger"]').forEach(el => { el.disabled = on; });
+}
+function stopCont(){
+  if (!cont) return;
+  cutSeg(); cont = null; lockCont(false);
 }
 
 /* ---------- GIF（觸發起 5 秒） ---------- */
@@ -875,7 +1020,7 @@ async function makeGif(job){
     }
     gif.finish();
     job.blob = new Blob([gif.bytes()], { type:'image/gif' });
-    job.name = `alert_${fmtStamp(job.date)}.gif`;
+    job.name = `iCam_${fmtStamp(job.date)}.gif`;
     job.dur = (fr[fr.length-1].t - fr[0].t) / 1000 + 1 / GIF_FPS;
     log(`GIF 完成：${job.name}（${fr.length} 張，${fmtSize(job.blob.size)}）`, 'ok');
     renderClips();
@@ -945,12 +1090,12 @@ function renderClips(){
     const li = document.createElement('li');
     const g = document.createElement('div'); g.className = 'grow';
     const n = document.createElement('div'); n.textContent = c.name; n.style.overflow = 'hidden'; n.style.textOverflow = 'ellipsis';
-    const s = document.createElement('span'); s.className = 'sub'; s.textContent = `${c.dur.toFixed(1)} 秒・${fmtSize(c.size)}・${c.audio ? '有聲音' : '無聲音'}`;
+    const s = document.createElement('span'); s.className = 'sub'; s.textContent = `${c.lapse ? '縮時・' : ''}${c.dur.toFixed(1)} 秒・${fmtSize(c.size)}・${c.audio ? '有聲音' : '無聲音'}${c.saved ? '・已自動下載' : ''}`;
     g.append(n, s);
     if (c.gif?.status){ const t = document.createElement('span'); t.className = 'sub ' + c.gif.cls; t.textContent = c.gif.status; g.appendChild(t); }
-    const b1 = document.createElement('button'); b1.className = 'btn sm'; b1.textContent = '下載'; b1.onclick = () => downloadClip(c);
+    const b1 = document.createElement('button'); b1.className = 'btn sm'; b1.textContent = '下載'; b1.onclick = () => downloadClip(c); b1.disabled = !c.url;
     const b2 = document.createElement('button'); b2.className = 'btn sm'; b2.textContent = '傳 GIF'; b2.disabled = !c.gif?.blob; b2.onclick = () => sendGif(c.gif);
-    li.append(g, b1, b2); ul.appendChild(li);
+    li.append(g, b1); if (c.trig !== 'cont') li.append(b2); ul.appendChild(li);
   }
 }
 
@@ -1032,7 +1177,7 @@ function drawOverlay(now){
     if (isP && S.point === 'foot'){ ctx.fillStyle = c; ctx.beginPath(); ctx.arc(d.x + d.w/2, d.y + d.h, 7*k, 0, 7); ctx.fill(); }
   }
   // 時間戳記與錄影標示（右下角，字型大小同物體標籤）
-  const rec = ev.state === 'recording' || ev.state === 'pending';
+  const rec = ev.state === 'recording' || ev.state === 'pending' || !!cont;
   ctx.save();
   ctx.font = `700 ${lab}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; ctx.textBaseline = 'middle';
   const ts = fmtTime(new Date()), tw = ctx.measureText(ts).width, gap = lab * 0.35;
@@ -1076,7 +1221,7 @@ function drawLayer(now){
     drawing.forEach((p, i) => { lctx.beginPath(); lctx.arc(p[0]*W, p[1]*H, (i ? 5 : 8)*k, 0, 7); lctx.fill(); });
   }
   // 錄影中：最外圍紅色閃框
-  if (ev.state === 'recording' && Math.floor(now / 400) % 2 === 0){
+  if ((ev.state === 'recording' || cont) && Math.floor(now / 400) % 2 === 0){
     lctx.strokeStyle = '#ff5a5f'; lctx.lineWidth = 8 * k; lctx.strokeRect(4*k, 4*k, W - 8*k, H - 8*k);
   }
 }
@@ -1085,6 +1230,8 @@ function loop(now){
   if (stream && video.readyState >= 2 && video.videoWidth){
     const [vw, vh] = viewSize();
     if (canvas.width !== vw || canvas.height !== vh){
+      cutSeg();                                // 畫面尺寸改變（旋轉等）：接新的一段
+      if (!ev.rec){ stopTracks(outStream); outStream = null; }   // 重建錄影串流，避免新段第一格仍是舊尺寸
       canvas.width = vw; canvas.height = vh; fit();
     }
     drawVideo(ctx, vw, vh);
@@ -1097,10 +1244,11 @@ function loop(now){
   drawOverlay(now);
   drawLayer(now);
   captureGif(now);
+  if (cont && stream && video.readyState >= 2 && video.videoWidth) contTick(now);
 }
 
 /* ---------- 初始化 ---------- */
-renderZones(); renderClips(); setPill(); syncSourceUi();
+renderZones(); renderClips(); setPill(); syncSourceUi(); syncMonBtn();
 requestAnimationFrame(loop);
 log('就緒：按右上角「啟動鏡頭」（擷取分頁在設定裡），再「開始監控」；未設定警示區時，整個畫面都是警示區');
 </script>
