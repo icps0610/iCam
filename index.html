@@ -133,7 +133,10 @@ details[open] summary{margin-bottom:10px}
       <label class="field">鏡頭
         <select id="cam"><option value="">預設鏡頭</option></select>
       </label>
-      <button id="btnRot" class="btn" type="button" disabled title="啟動鏡頭後可使用">↺ 向左旋轉 90°（目前 0°）</button>
+      <div class="row">
+        <button id="btnRot" class="btn" type="button" disabled title="啟動鏡頭後可使用">↺ 向左轉 90°（0°）</button>
+        <button id="btnMir" class="btn" type="button" disabled title="啟動鏡頭後可使用" aria-pressed="false">⇋ 鏡像：關</button>
+      </div>
       <label class="field">音源
         <select id="mic"><option value="auto">跟隨影像（webcam 麥克風／分頁聲音）</option><option value="none">不錄音</option></select>
       </label>
@@ -324,6 +327,7 @@ let micSel = load('pz.mic', 'auto');        // 音源：'auto' 跟隨影像、'n
 const RAW_AUDIO = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };   // 監控用途：保留環境聲
 let monitoring = false, wakeLock = null;
 let rot = load('pz.rot', 0);                 // 鏡頭畫面逆時針旋轉角度：0、90、180、270
+let mirror = load('pz.mirror', false);        // 鏡頭畫面是否左右鏡像（在旋轉之後套用）
 let cont = null;                             // 持續錄影中的狀態：{ lapse, seg, retryAt }
 let dets = [], activeZones = new Set(), lastDetect = 0;
 let clips = [], clipSeq = 0;
@@ -533,6 +537,9 @@ refreshMics();
 
 /* ---------- 畫面旋轉（僅鏡頭，分頁擷取不旋轉） ---------- */
 const viewRot = () => source === 'cam' ? rot : 0;
+const viewMirror = () => source === 'cam' && mirror;
+// 按鈕上顯示的角度：以畫面上實際「向左轉了多少」為準
+const shownRot = () => mirror ? (360 - rot) % 360 : rot;
 // 旋轉後的影像尺寸
 function viewSize(){
   const w = video.videoWidth, h = video.videoHeight;
@@ -540,11 +547,12 @@ function viewSize(){
 }
 // 將 video 依旋轉角度畫滿 W×H 的畫布
 function drawVideo(c, W, H){
-  const r = viewRot();
-  if (!r){ c.drawImage(video, 0, 0, W, H); return; }
+  const r = viewRot(), m = viewMirror();
+  if (!r && !m){ c.drawImage(video, 0, 0, W, H); return; }
   const [dw, dh] = r % 180 ? [H, W] : [W, H];
   c.save();
   c.translate(W/2, H/2);
+  if (m) c.scale(-1, 1);
   c.rotate(-r * Math.PI / 180);
   c.drawImage(video, -dw/2, -dh/2, dw, dh);
   c.restore();
@@ -555,7 +563,7 @@ function rotateLeft(){
   if (ev.state === 'recording') finishRec();
   else if (ev.state === 'pending'){ cancelRec(); ev.state = 'idle'; }
   endGifJobs();
-  rot = (rot + 90) % 360; save('pz.rot', rot);
+  rot = (rot + (mirror ? 270 : 90)) % 360; save('pz.rot', rot);   // 鏡像時反向計算，畫面上仍是向左轉
   const turn = ([x, y]) => [y, 1 - x];        // 警示區跟著畫面一起逆時針轉
   zones.forEach(z => { z.pts = z.pts.map(turn); });
   if (drawing) drawing = drawing.map(turn);
@@ -564,7 +572,21 @@ function rotateLeft(){
   dets = []; activeZones = new Set();
   mo.prev = null; mo.key = '';
   syncSourceUi(); setPill();
-  log(`鏡頭畫面已向左旋轉，目前 ${rot}°`, 'ok');
+  log(`鏡頭畫面已向左旋轉，目前 ${shownRot()}°`, 'ok');
+}
+// 鏡像不改變畫面尺寸，錄影不用分段
+function toggleMirror(){
+  if (source !== 'cam') return;
+  mirror = !mirror; save('pz.mirror', mirror);
+  const flip = ([x, y]) => [1 - x, y];         // 警示區跟著畫面一起左右翻
+  zones.forEach(z => { z.pts = z.pts.map(flip); });
+  if (drawing) drawing = drawing.map(flip);
+  mouse = null;
+  save('pz.zones.v1', zones); renderZones();
+  dets = []; activeZones = new Set();
+  mo.prev = null; mo.key = '';                 // 翻轉瞬間不與舊畫面比對，避免誤觸發
+  syncSourceUi(); setPill();
+  log(`鏡像已${mirror ? '開啟' : '關閉'}`, 'ok');
 }
 
 const SRC_NAME = { cam:'鏡頭', tab:'分頁擷取' };
@@ -576,7 +598,11 @@ function syncSourceUi(){
   $('btnCam').textContent = source === 'cam' ? '停止鏡頭' : '啟動鏡頭';
   $('btnTab').textContent = source === 'tab' ? '停止擷取' : '擷取分頁';
   $('btnRot').disabled = source !== 'cam';
-  $('btnRot').textContent = `↺ 向左旋轉 90°（目前 ${rot}°）`;
+  $('btnRot').textContent = `↺ 向左轉 90°（${shownRot()}°）`;
+  $('btnMir').disabled = source !== 'cam';
+  $('btnMir').textContent = `⇋ 鏡像：${mirror ? '開' : '關'}`;
+  $('btnMir').classList.toggle('primary', mirror);
+  $('btnMir').setAttribute('aria-pressed', mirror);
 }
 let busy = false;                 // 正在啟動影像來源
 function setBusy(on){
@@ -667,6 +693,7 @@ $('btnCam').addEventListener('click', () => source === 'cam' ? stopSource() : st
 $('btnTab').addEventListener('click', () => source === 'tab' ? stopSource() : startTab());
 $('cam').addEventListener('change', () => { if (source === 'cam') startCamera(); });
 $('btnRot').addEventListener('click', rotateLeft);
+$('btnMir').addEventListener('click', toggleMirror);
 if (!canCapture) $('btnTab').hidden = true;   // 不支援就不顯示，避免佔用工具列空間
 
 /* ---------- 偵測模型 ---------- */
@@ -840,7 +867,7 @@ function personHits(W, H){
 
 const dc = document.createElement('canvas'), dctx = dc.getContext('2d');   // 旋轉後的辨識用影格
 function detectSource(W, H){
-  if (!viewRot()) return video;
+  if (!viewRot() && !viewMirror()) return video;
   if (dc.width !== W || dc.height !== H){ dc.width = W; dc.height = H; }
   drawVideo(dctx, W, H);
   return dc;
