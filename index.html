@@ -134,7 +134,7 @@ details[open] summary{margin-bottom:10px}
         <select id="cam"><option value="">預設鏡頭</option></select>
       </label>
       <div class="row">
-        <button id="btnRot" class="btn" type="button" disabled title="啟動鏡頭後可使用">↺ 向左轉 90°（0°）</button>
+        <button id="btnRot" class="btn" type="button" disabled title="向左轉 90°（啟動鏡頭後可使用）">↺ 0°</button>
         <button id="btnMir" class="btn" type="button" disabled title="啟動鏡頭後可使用" aria-pressed="false">⇋ 鏡像：關</button>
       </div>
       <label class="field">音源
@@ -598,7 +598,7 @@ function syncSourceUi(){
   $('btnCam').textContent = source === 'cam' ? '停止鏡頭' : '啟動鏡頭';
   $('btnTab').textContent = source === 'tab' ? '停止擷取' : '擷取分頁';
   $('btnRot').disabled = source !== 'cam';
-  $('btnRot').textContent = `↺ 向左轉 90°（${shownRot()}°）`;
+  $('btnRot').textContent = `↺ ${shownRot()}°`;
   $('btnMir').disabled = source !== 'cam';
   $('btnMir').textContent = `⇋ 鏡像：${mirror ? '開' : '關'}`;
   $('btnMir').classList.toggle('primary', mirror);
