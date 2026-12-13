@@ -74,6 +74,7 @@ select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .list .empty{color:var(--muted);justify-content:center;background:none;border-style:dashed}
 .thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .thumbs img{display:block;width:56px;height:56px;object-fit:cover;border-radius:6px}
+details .check{margin-bottom:8px}
 #visitList{max-height:260px;overflow:auto;margin-bottom:8px}
 #clipList li{gap:6px;padding:6px 8px}
 #clipList .grow>div{font-size:13px}
@@ -134,6 +135,7 @@ details[open] summary{margin-bottom:10px}
 
     <details class="only-event">
       <summary>出入紀錄</summary>
+      <label class="check"><input type="checkbox" data-k="faceCut"> 偵測到時裁切人臉（觸發後 5 秒內）</label>
       <ul id="visitList" class="list"></ul>
       <button id="btnVisitClear" class="btn sm" type="button">清除紀錄</button>
     </details>
@@ -232,12 +234,6 @@ details[open] summary{margin-bottom:10px}
       <label class="check only-event"><input type="checkbox" data-k="autoTg"> 偵測到時自動傳 GIF 到 Telegram（影片前 5 秒）</label>
       <label class="check only-cont"><input type="checkbox" data-k="autoDl"> 每段完成後自動下載</label>
       <p class="hint only-cont">按「開始錄影」後持續錄到按下「停止錄影」。瀏覽器詢問是否允許下載多個檔案時請選「允許」。網頁無法得知下載是否成功，已下載的分段會暫留記憶體供重新下載（約 600 MB，手機 300 MB，至少 2 段）。不分段或未自動下載時，影片會留在記憶體，清單最多保留 20 段。</p>
-    </section>
-
-    <section class="only-event">
-      <h2>人臉截圖</h2>
-      <label class="check"><input type="checkbox" data-k="faceCut"> 偵測到時裁切人臉（觸發後 5 秒內）</label>
-      <p class="hint">每人存一張最清楚的臉：iCam_[時間]_[XXX].jpg。有指定「儲存位置」時自動寫入資料夾，未指定時在出入紀錄點縮圖下載。只處理鏡頭畫面，擷取分頁不裁切。</p>
     </section>
 
     <section class="only-event">
