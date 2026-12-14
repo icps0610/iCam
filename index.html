@@ -45,12 +45,11 @@ body{background:var(--bg);color:var(--text);font:14px/1.5 "Noto Sans TC","Micros
 /* 全螢幕時隱藏畫面上的操作選項（物體標籤、警示區等畫在 canvas 上，不受影響） */
 .stage:fullscreen .toolbar{display:none}
 .stage:-webkit-full-screen .toolbar{display:none}
-.panel{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:16px;display:none;flex-direction:column;gap:18px}
+.panel{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:16px;display:none;flex-direction:column;gap:8px}
+.panel>*{flex-shrink:0}
 .app.settings-open .panel{display:flex}
 .head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.head h1{font-size:17px;margin:0}
-section{display:flex;flex-direction:column;gap:8px}
-h2{margin:0;font-size:12px;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.head h1{font-size:17px;margin:0;color:#fff}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .row>*{flex:1 1 0}
 .hint{margin:0;font-size:12px;color:var(--muted)}
@@ -74,8 +73,7 @@ select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .list .empty{color:var(--muted);justify-content:center;background:none;border-style:dashed}
 .thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .thumbs img{display:block;width:56px;height:56px;object-fit:cover;border-radius:6px}
-.panel>.check{margin-bottom:-10px}
-#visitList{max-height:260px;overflow:auto;margin-bottom:8px}
+#visitList{max-height:260px;overflow:auto}
 #clipList li{gap:6px;padding:6px 8px}
 #clipList .grow>div{font-size:13px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
@@ -90,9 +88,15 @@ select:disabled,input:disabled{opacity:.45;cursor:not-allowed}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)}
 .check input{width:16px;height:16px;accent-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
-details{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel2)}
-details summary{cursor:pointer;color:var(--text);font-size:13px}
-details[open] summary{margin-bottom:10px}
+/* 設定面板：每個主標題是一個可收合的區塊 */
+.card{--panel2:#273241;--line:#344256;background:#1d2632;border:1px solid var(--line);border-radius:10px}
+.card>summary{cursor:pointer;padding:11px 12px;font-size:14px;font-weight:700;color:#fff;user-select:none;border-radius:9px}
+.card>summary:hover{background:#243040}
+.card>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.card[open]>summary{border-bottom:1px solid var(--line);border-radius:9px 9px 0 0}
+.card-body{display:flex;flex-direction:column;gap:8px;padding:12px}
+.card-body>.btn.sm{align-self:flex-start}
+.card .btn:not(.primary):not(.danger):hover:not(:disabled){background:#30404f}
 #log{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--muted);background:#0f141b;border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 #log .err{color:var(--bad)}
 #log .ok{color:var(--ok)}
@@ -133,131 +137,147 @@ details[open] summary{margin-bottom:10px}
       <button id="btnSetClose" class="btn sm">關閉</button>
     </div>
 
-    <label class="check only-event"><input type="checkbox" data-k="faceCut"> 偵測到時裁切人臉（觸發後 5 秒內）</label>
-    <details class="only-event">
-      <summary>出入紀錄</summary>
-      <ul id="visitList" class="list"></ul>
-      <button id="btnVisitClear" class="btn sm" type="button">清除紀錄</button>
+    <details class="card only-event" data-card="visit">
+      <summary>人臉偵測</summary>
+      <div class="card-body">
+        <label class="check"><input type="checkbox" data-k="faceCut"> 偵測到時裁切人臉（觸發後 5 秒內）</label>
+        <ul id="visitList" class="list"></ul>
+        <button id="btnVisitClear" class="btn sm" type="button">清除紀錄</button>
+      </div>
     </details>
 
-    <details>
+    <details class="card" data-card="clips">
       <summary>錄影清單</summary>
-      <ul id="clipList" class="list"></ul>
+      <div class="card-body">
+        <ul id="clipList" class="list"></ul>
+      </div>
     </details>
 
-    <section>
-      <h2>影像來源</h2>
-      <label class="field">鏡頭
-        <select id="cam" autocomplete="off"><option value="">預設鏡頭</option></select>
-      </label>
-      <p id="tabHint" class="hint" hidden>擷取分頁（桌面版 Chrome / Edge）：直播請開在另一個視窗，選取該分頁後，在直播分頁按 F（YouTube 全螢幕）讓畫面只剩影片，並讓 iCam 視窗保持可見。</p>
-      <div class="row">
-        <button id="btnRot" class="btn" type="button" disabled title="向左轉 90°（啟動鏡頭後可使用）">↺ 0°</button>
-        <button id="btnMir" class="btn" type="button" disabled title="啟動鏡頭後可使用" aria-pressed="false">⇋ 鏡像：關</button>
-      </div>
-      <label class="field">音源
-        <select id="mic"><option value="auto">跟隨影像（webcam 麥克風／分頁聲音）</option><option value="none">不錄音</option></select>
-      </label>
-      <p class="hint">音源預設跟隨影像：鏡頭用同一支 webcam 的麥克風（找不到時用系統預設，手機通常是內建麥克風），擷取分頁用分頁聲音。</p>
-      <p class="hint">啟動鏡頭、開始監控在畫面右上角。需在 HTTPS 或 localhost 開啟。監控期間請保持此分頁在前景，分頁被切到背景時會暫停偵測與錄影（進行中的一般錄影會先存檔）。</p>
-    </section>
-
-    <section class="only-event">
-      <h2>警示區</h2>
-      <div class="row">
-        <button id="btnAdd" class="btn">＋ 繪製警示區</button>
-        <button id="btnDone" class="btn primary" hidden>完成</button>
-        <button id="btnCancel" class="btn" hidden>取消</button>
-      </div>
-      <p class="hint" id="drawHint">按「繪製警示區」後，在畫面上依序點選多邊形頂點。</p>
-      <p class="hint">「移動錄影」：警示區內偵測到移動就會錄影（可在參數的「觸發條件」改成「有人進入」）。未設定任何警示區時，整個畫面都是警示區。物體名稱只做標示。</p>
-      <ul id="zoneList" class="list"></ul>
-    </section>
-
-    <section>
-      <h2>偵測與錄影設定</h2>
-        <div class="grid2">
-          <label class="field full">觸發條件
-            <select data-k="trigger">
-              <option value="motion">移動錄影</option>
-              <option value="person">有人進入</option>
-              <option value="cont">持續錄影</option>
-            </select>
-          </label>
-          <label class="field full only-cont">錄影方式
-            <select data-k="speed">
-              <option value="normal">一般（含聲音）</option>
-              <option value="lapse">縮時（無聲音）</option>
-            </select>
-          </label>
-          <label class="field only-cont only-normal">分段長度（分鐘，0＝不分段）
-            <input type="number" data-k="seg" min="0" step="1">
-          </label>
-          <label class="field only-cont only-lapse">分段長度（分鐘，0＝不分段）
-            <input type="number" data-k="lapseMin" min="0" step="1">
-          </label>
-          <label class="field only-cont only-lapse">擷取間隔（秒）
-            <input type="number" data-k="lapseSec" min="60" step="60">
-          </label>
-          <label class="field only-motion">像素變化門檻（越小越敏感）
-            <input type="number" data-k="pix" min="5" max="100" step="5">
-          </label>
-          <label class="field only-motion">變化面積（警示區的 %）
-            <input type="number" data-k="area" min="0.1" step="0.5">
-          </label>
-          <label class="field full">辨識模型
-            <select id="model" data-k="model">
-              <option value="lite0">Lite0（較快）</option>
-              <option value="lite2">Lite2（較準，較吃效能）</option>
-            </select>
-          </label>
-          <label class="field full">物體辨識信心門檻（越高越嚴格） <b id="scoreVal" style="color:var(--text)"></b>
-            <input type="range" data-k="score" min="0.2" max="0.95" step="0.05">
-          </label>
-          <label class="field only-event">持續秒數（0＝立即）
-            <input type="number" data-k="dwell" min="0" step="0.5">
-          </label>
-          <label class="field only-event">觸發前預錄（秒，0＝關）
-            <input type="number" data-k="pre" min="0" max="30" step="1">
-          </label>
-          <label class="field only-event">離開後續錄（秒）
-            <input type="number" data-k="post" min="0" step="1">
-          </label>
-          <label class="field only-event">單段最長（秒）
-            <input type="number" data-k="max" min="5" step="5">
-          </label>
-          <label class="field only-event">事件冷卻（秒）
-            <input type="number" data-k="cool" min="0" step="1">
-          </label>
+    <details class="card" data-card="source">
+      <summary>影像來源</summary>
+      <div class="card-body">
+        <label class="field">鏡頭
+          <select id="cam" autocomplete="off"><option value="">預設鏡頭</option></select>
+        </label>
+        <p id="tabHint" class="hint" hidden>擷取分頁（桌面版 Chrome / Edge）：直播請開在另一個視窗，選取該分頁後，在直播分頁按 F（YouTube 全螢幕）讓畫面只剩影片，並讓 iCam 視窗保持可見。</p>
+        <div class="row">
+          <button id="btnRot" class="btn" type="button" disabled title="向左轉 90°（啟動鏡頭後可使用）">↺ 0°</button>
+          <button id="btnMir" class="btn" type="button" disabled title="啟動鏡頭後可使用" aria-pressed="false">⇋ 鏡像：關</button>
         </div>
-      <label class="check only-event"><input type="checkbox" data-k="autoTg"> 偵測到時自動傳 GIF 到 Telegram（影片前 5 秒）</label>
-      <label class="check only-cont"><input type="checkbox" data-k="autoDl"> 每段完成後自動下載</label>
-      <p class="hint only-cont">按「開始錄影」後持續錄到按下「停止錄影」。瀏覽器詢問是否允許下載多個檔案時請選「允許」。網頁無法得知下載是否成功，已下載的分段會暫留記憶體供重新下載（約 600 MB，手機 300 MB，至少 2 段）。不分段或未自動下載時，影片會留在記憶體，清單最多保留 20 段。</p>
-    </section>
-
-    <section class="only-event">
-      <h2>Telegram</h2>
-      <input id="tgToken" type="password" placeholder="Bot Token（BotFather 取得）" autocomplete="off" spellcheck="false">
-      <div class="row">
-        <input id="tgChat" type="text" placeholder="Chat ID（數字 ID）" autocomplete="off" spellcheck="false">
-        <button id="btnTest" class="btn">傳送測試</button>
+        <label class="field">音源
+          <select id="mic"><option value="auto">跟隨影像（webcam 麥克風／分頁聲音）</option><option value="none">不錄音</option></select>
+        </label>
+        <p class="hint">音源預設跟隨影像：鏡頭用同一支 webcam 的麥克風（找不到時用系統預設，手機通常是內建麥克風），擷取分頁用分頁聲音。</p>
+        <p class="hint">啟動鏡頭、開始監控在畫面右上角。需在 HTTPS 或 localhost 開啟。監控期間請保持此分頁在前景，分頁被切到背景時會暫停偵測與錄影（進行中的一般錄影會先存檔）。</p>
       </div>
-      <p class="hint">Token 只存在這台電腦的瀏覽器（localStorage），不要把它寫進程式碼或上傳到公開儲存庫。對方須先對你的 Bot 按過 Start，Bot 才能傳訊息給他。</p>
-    </section>
+    </details>
 
-    <section>
-      <h2>儲存位置</h2>
-      <div class="row">
-        <button id="btnDir" class="btn">選擇儲存資料夾</button>
-        <button id="btnDirClear" class="btn" hidden>取消指定</button>
+    <details class="card only-event" data-card="zone">
+      <summary>警示區</summary>
+      <div class="card-body">
+        <div class="row">
+          <button id="btnAdd" class="btn">＋ 繪製警示區</button>
+          <button id="btnDone" class="btn primary" hidden>完成</button>
+          <button id="btnCancel" class="btn" hidden>取消</button>
+        </div>
+        <p class="hint" id="drawHint">按「繪製警示區」後，在畫面上依序點選多邊形頂點。</p>
+        <p class="hint">「移動錄影」：警示區內偵測到移動就會錄影（可在參數的「觸發條件」改成「有人進入」）。未設定任何警示區時，整個畫面都是警示區。物體名稱只做標示。</p>
+        <ul id="zoneList" class="list"></ul>
       </div>
-      <p id="dirInfo" class="hint"></p>
-    </section>
+    </details>
 
-    <section>
-      <h2>記錄</h2>
-      <div id="log"></div>
-    </section>
+    <details class="card" data-card="detect">
+      <summary>偵測與錄影設定</summary>
+      <div class="card-body">
+          <div class="grid2">
+            <label class="field full">觸發條件
+              <select data-k="trigger">
+                <option value="motion">移動錄影</option>
+                <option value="person">有人進入</option>
+                <option value="cont">持續錄影</option>
+              </select>
+            </label>
+            <label class="field full only-cont">錄影方式
+              <select data-k="speed">
+                <option value="normal">一般（含聲音）</option>
+                <option value="lapse">縮時（無聲音）</option>
+              </select>
+            </label>
+            <label class="field only-cont only-normal">分段長度（分鐘，0＝不分段）
+              <input type="number" data-k="seg" min="0" step="1">
+            </label>
+            <label class="field only-cont only-lapse">分段長度（分鐘，0＝不分段）
+              <input type="number" data-k="lapseMin" min="0" step="1">
+            </label>
+            <label class="field only-cont only-lapse">擷取間隔（秒）
+              <input type="number" data-k="lapseSec" min="60" step="60">
+            </label>
+            <label class="field only-motion">像素變化門檻（越小越敏感）
+              <input type="number" data-k="pix" min="5" max="100" step="5">
+            </label>
+            <label class="field only-motion">變化面積（警示區的 %）
+              <input type="number" data-k="area" min="0.1" step="0.5">
+            </label>
+            <label class="field full">辨識模型
+              <select id="model" data-k="model">
+                <option value="lite0">Lite0（較快）</option>
+                <option value="lite2">Lite2（較準，較吃效能）</option>
+              </select>
+            </label>
+            <label class="field full">物體辨識信心門檻（越高越嚴格） <b id="scoreVal" style="color:var(--text)"></b>
+              <input type="range" data-k="score" min="0.2" max="0.95" step="0.05">
+            </label>
+            <label class="field only-event">持續秒數（0＝立即）
+              <input type="number" data-k="dwell" min="0" step="0.5">
+            </label>
+            <label class="field only-event">觸發前預錄（秒，0＝關）
+              <input type="number" data-k="pre" min="0" max="30" step="1">
+            </label>
+            <label class="field only-event">離開後續錄（秒）
+              <input type="number" data-k="post" min="0" step="1">
+            </label>
+            <label class="field only-event">單段最長（秒）
+              <input type="number" data-k="max" min="5" step="5">
+            </label>
+            <label class="field only-event">事件冷卻（秒）
+              <input type="number" data-k="cool" min="0" step="1">
+            </label>
+          </div>
+        <label class="check only-event"><input type="checkbox" data-k="autoTg"> 偵測到時自動傳 GIF 到 Telegram（影片前 5 秒）</label>
+        <label class="check only-cont"><input type="checkbox" data-k="autoDl"> 每段完成後自動下載</label>
+        <p class="hint only-cont">按「開始錄影」後持續錄到按下「停止錄影」。瀏覽器詢問是否允許下載多個檔案時請選「允許」。網頁無法得知下載是否成功，已下載的分段會暫留記憶體供重新下載（約 600 MB，手機 300 MB，至少 2 段）。不分段或未自動下載時，影片會留在記憶體，清單最多保留 20 段。</p>
+      </div>
+    </details>
+
+    <details class="card only-event" data-card="telegram">
+      <summary>Telegram</summary>
+      <div class="card-body">
+        <input id="tgToken" type="password" placeholder="Bot Token（BotFather 取得）" autocomplete="off" spellcheck="false">
+        <div class="row">
+          <input id="tgChat" type="text" placeholder="Chat ID（數字 ID）" autocomplete="off" spellcheck="false">
+          <button id="btnTest" class="btn">傳送測試</button>
+        </div>
+        <p class="hint">Token 只存在這台電腦的瀏覽器（localStorage），不要把它寫進程式碼或上傳到公開儲存庫。對方須先對你的 Bot 按過 Start，Bot 才能傳訊息給他。</p>
+      </div>
+    </details>
+
+    <details class="card" data-card="storage">
+      <summary>儲存位置</summary>
+      <div class="card-body">
+        <div class="row">
+          <button id="btnDir" class="btn">選擇儲存資料夾</button>
+          <button id="btnDirClear" class="btn" hidden>取消指定</button>
+        </div>
+        <p id="dirInfo" class="hint"></p>
+      </div>
+    </details>
+
+    <details class="card" data-card="log" open>
+      <summary>記錄</summary>
+      <div class="card-body">
+        <div id="log"></div>
+      </div>
+    </details>
   </aside>
 </div>
 
@@ -465,6 +485,17 @@ $('btnSet').addEventListener('click', () => {
 });
 $('btnSetClose').addEventListener('click', () => setSettings(false));
 
+/* 各區塊的開合狀態（下次開啟沿用） */
+const cardState = load('pz.panel', {});
+document.querySelectorAll('.card[data-card]').forEach(card => {
+  const id = card.dataset.card;
+  if (typeof cardState[id] === 'boolean') card.open = cardState[id];
+  card.addEventListener('toggle', () => {
+    cardState[id] = card.open;
+    save('pz.panel', cardState);
+  });
+});
+
 /* ---------- 狀態標籤 ---------- */
 function setPill(){
   const p = $('dot');
@@ -635,7 +666,7 @@ const SRC_NAME = { cam:'鏡頭', tab:'分頁擷取' };
 const canCapture = !isPhone && !!navigator.mediaDevices?.getDisplayMedia;
 const TAB = '__tab';              // 鏡頭選單裡「擷取分頁」這一項的值
 let lastCam = '';                 // 最近用的鏡頭：取消分頁擷取時選回它
-function addTabOption(sel){ if (canCapture) sel.add(new Option('擷取分頁（直播畫面）', TAB)); }
+function addTabOption(sel){ if (canCapture) sel.add(new Option('擷取分頁', TAB)); }
 const startPicked = () => $('cam').value === TAB ? startTab() : startCamera();
 
 function syncSourceUi(){
@@ -1643,7 +1674,7 @@ async function saveFaces(job){
 function writeFaceFile({ name, blob }){
   const dir = saveDir;
   dirQueue = dirQueue.then(async () => log(`已存到「${dir.name}」：${await writeToDir(dir, name, blob)}`, 'ok'))
-    .catch(e => log(`寫入「${dir.name}」失敗（${name}）：${e.name || ''} ${e.message || e}。請從出入紀錄下載`, 'err'));
+    .catch(e => log(`寫入「${dir.name}」失敗（${name}）：${e.name || ''} ${e.message || e}。請從「人臉偵測」下載`, 'err'));
 }
 function thumbOf(src){
   const k = Math.min(1, 112 / Math.max(src.width, src.height));
