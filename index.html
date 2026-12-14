@@ -279,6 +279,13 @@ const KEYFRAME_MS = 1000;         // 關鍵影格間隔，決定預錄裁切的�
 const SAVED_KEEP_MB = 600;        // 已送出下載的分段保留在記憶體的上限（手機減半），供下載失敗時重抓
 const GIFENC_URL = 'https://cdn.jsdelivr.net/npm/gifenc@1.0.3/dist/gifenc.esm.js';
 const GIF_SEC = 5, GIF_FPS = 5, GIF_W = 480;   // GIF：取影片開頭秒數、每秒張數、寬度上限
+const VIDEO_BPS = 8000000;        // 移動錄影／人體偵測的影像目標位元率
+const CONT_BPS = 2000000;         // 持續錄影的影像目標位元率：分段很長且整段暫存在記憶體，不調高
+const DETECT_SIDE = 640;          // 傳給背景執行緒辨識的影像長邊上限（模型輸入僅 320～448）
+const STALE_MS = 1000;            // 辨識結果超過這個時間視為過期
+const LOAD_TIMEOUT = 120000;      // 背景執行緒載入模型的等待上限
+const STALL_MS = 300;             // 畫面停頓超過這個時間就寫入記錄
+const PERF_WINDOW = 10000, LOW_FPS = 20;   // 每 10 秒檢查一次畫面更新張數，低於此值寫入記錄
 const MB_URL = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.7/dist/bundles/mediabunny.min.mjs';   // 縮時影片封裝
 const LAPSE_FPS = 30, LAPSE_BPS = 4000000;     // 縮時影片：播放張數、位元率
 
@@ -401,7 +408,7 @@ document.querySelectorAll('[data-k]').forEach(el => {
     if (k === 'model' && (detector || detectorLoad)) applyModel().catch(e => log('物體辨識模型載入失敗：' + (e.message || e), 'err'));
     if (k === 'trigger' || k === 'speed') applyTrig();
     if (k === 'trigger'){
-      mo.prev = null;
+      mo.prev = null; clearFound();
       if (S.trigger === 'person' && monitoring && !detector){
         stopMonitor();
         log('物體辨識模型未載入，「人體偵測」不能使用，監控已停止', 'err');
@@ -625,7 +632,7 @@ function rotateLeft(){
   if (drawing) drawing = drawing.map(turn);
   mouse = null;
   save('pz.zones.v1', zones); renderZones();
-  dets = []; activeZones = new Set();
+  dets = []; activeZones = new Set(); clearFound();
   mo.prev = null; mo.key = '';
   syncSourceUi(); setPill();
   log(`鏡頭畫面已向左旋轉，目前 ${shownRot()}°`, 'ok');
@@ -640,7 +647,7 @@ function toggleMirror(){
   if (drawing) drawing = drawing.map(flip);
   mouse = null;
   save('pz.zones.v1', zones); renderZones();
-  dets = []; activeZones = new Set();
+  dets = []; activeZones = new Set(); clearFound();
   mo.prev = null; mo.key = '';                 // 翻轉瞬間不與舊畫面比對，避免誤觸發
   syncSourceUi(); setPill();
   log(`鏡像已${mirror ? '開啟' : '關閉'}`, 'ok');
@@ -776,7 +783,135 @@ $('btnRot').addEventListener('click', rotateLeft);
 $('btnMir').addEventListener('click', toggleMirror);
 addTabOption($('cam'));
 
+/* ---------- 效能記錄 ---------- */
+const perf = { prev:0, since:0, frames:0, slow:[], total:{}, lastStall:-Infinity, lastLow:-Infinity };
+document.addEventListener('visibilitychange', () => { perf.prev = 0; });   // 從背景回來的空檔不算停頓
+// 執行同步步驟並記錄耗時
+function timed(label, fn){
+  const t = performance.now();
+  try { return fn(); }
+  finally {
+    const ms = performance.now() - t;
+    perf.total[label] = (perf.total[label] || 0) + ms;
+    if (ms >= 50) perf.slow.push(`${label} ${Math.round(ms)} 毫秒`);
+  }
+}
+// 每格呼叫一次：監控中畫面停頓太久，或更新張數偏低時寫入記錄
+function perfTick(now){
+  const slow = perf.slow.splice(0);
+  if (!monitoring || document.hidden){ perf.prev = 0; return; }
+  if (!perf.prev){ Object.assign(perf, { prev:now, since:now, frames:0, total:{} }); return; }
+  const gap = now - perf.prev; perf.prev = now; perf.frames++;
+  if (gap >= STALL_MS && now - perf.lastStall > 3000){
+    perf.lastStall = now;
+    log(`畫面停頓 ${Math.round(gap)} 毫秒（${slow.length ? slow.join('、') : '本程式沒有耗時步驟，可能是編碼器、瀏覽器或系統忙碌'}）`, 'err');
+  }
+  const span = now - perf.since;
+  if (span < PERF_WINDOW) return;
+  const fps = perf.frames * 1000 / span;
+  if (fps < LOW_FPS && now - perf.lastLow > 60000){
+    perf.lastLow = now;
+    const share = Object.entries(perf.total).map(([k, v]) => `${k} ${Math.round(v * 100 / span)}%`).join('、');
+    log(`畫面更新僅 ${fps.toFixed(0)} 張/秒（電腦忙不過來，或視窗被遮住。本程式占用：${share || '無明顯步驟'}；預錄${S.pre > 0 ? '開啟' : '關閉'}）`, 'err');
+  }
+  Object.assign(perf, { since:now, frames:0, total:{} });
+}
 /* ---------- 偵測模型 ---------- */
+// 建立偵測器（GPU 優先，失敗改 CPU）並先辨識一次完成暖機。
+// 主執行緒與背景執行緒共用：函式內容會原封不動送進背景執行緒，不可引用函式外的變數。
+async function createDetector(mp, fileset, url){
+  const make = delegate => mp.ObjectDetector.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: url, delegate },
+    runningMode: 'VIDEO', scoreThreshold: 0.1, maxResults: 50   // 門檻要和滑桿下限一致
+  });
+  let model, delegate, gpuError = '', warmError = '', stamp = 0;
+  const detect = src => {
+    stamp = Math.max(stamp + 1, performance.now());          // 時間戳記必須一直遞增
+    return model.detectForVideo(src, stamp).detections.filter(d => d.categories[0]).map(d => {
+      const c = d.categories[0], b = d.boundingBox;
+      return { x:b.originX, y:b.originY, w:b.width, h:b.height, score:c.score, name:(c.categoryName || '').toLowerCase() };
+    });
+  };
+  const warmUp = () => {                                     // 第一次辨識要初始化，先做掉，避免卡在開始錄影時
+    const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(320, 320)
+                                                     : Object.assign(document.createElement('canvas'), { width:320, height:320 });
+    c.getContext('2d').fillRect(0, 0, 320, 320);
+    detect(c);
+  };
+  const t = performance.now();
+  try { model = await make('GPU'); delegate = 'GPU'; warmUp(); }
+  catch (e) {                                                // GPU 建立或第一次辨識失敗都改用 CPU
+    gpuError = e.message || String(e);
+    // 出錯的 GPU 模型不呼叫 close()：實測會卡住整個執行緒
+    model = await make('CPU'); delegate = 'CPU';
+    try { warmUp(); } catch (e2) { warmError = e2.message || String(e2); }
+  }
+  return { delegate, gpuError, warmError, warmMs: performance.now() - t, detect, close: () => model.close() };
+}
+// 背景執行緒的主程式（同樣以文字送入，只能使用收到的資料與 createDetector）
+function detectorWorker(){
+  let detector = null;
+  self.onmessage = async ({ data:m }) => {
+    try {
+      if (m.type === 'load'){
+        const mp = await import(m.base + '/vision_bundle.mjs');
+        const fileset = await mp.FilesetResolver.forVisionTasks(m.base + '/wasm');
+        detector = await createDetector(mp, fileset, m.url);
+        const { delegate, gpuError, warmError, warmMs } = detector;
+        self.postMessage({ id:m.id, delegate, gpuError, warmError, warmMs });
+      } else {
+        const t = performance.now();
+        const objects = detector.detect(m.frame);
+        self.postMessage({ id:m.id, objects, ms: performance.now() - t });
+      }
+    } catch (e) { self.postMessage({ id:m.id, error: e?.message || String(e) }); }
+    finally { m.frame?.close(); }
+  };
+}
+// 像素座標換成 0~1
+const normalize = (objects, w, h) => objects.map(o => ({ ...o, x:o.x / w, y:o.y / h, w:o.w / w, h:o.h / h }));
+const frameSize = f => [f.videoWidth || f.width, f.videoHeight || f.height];
+// 在背景執行緒建立偵測器：辨識時間不影響畫面與錄影
+async function workerDetector(url){
+  const src = URL.createObjectURL(new Blob([`${createDetector}\n(${detectorWorker})();`], { type:'text/javascript' }));
+  const worker = new Worker(src);   // 用傳統型：直接開本機檔案（file://）時也能啟動
+  const waiting = new Map(); let seq = 0;
+  const fail = msg => { waiting.forEach(w => w.reject(new Error(msg))); waiting.clear(); };
+  const call = (data, transfer, limit) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    const done = fn => v => { clearTimeout(timer); waiting.delete(id); fn(v); };
+    const timer = setTimeout(() => done(reject)(new Error('背景執行緒沒有回應')), limit);
+    waiting.set(id, { resolve: done(resolve), reject: done(reject) });
+    worker.postMessage({ ...data, id }, transfer);
+  });
+  worker.onmessage = ({ data }) => { const w = waiting.get(data.id); if (data.error) w?.reject(new Error(data.error)); else w?.resolve(data); };
+  worker.onerror = e => fail(e.message || '背景執行緒啟動失敗');
+  const close = () => { worker.terminate(); URL.revokeObjectURL(src); fail('背景執行緒已關閉'); };
+  try {
+    const info = await call({ type:'load', base:MP_BASE, url }, [], LOAD_TIMEOUT);
+    return { ...info, inWorker:true, close,
+      async detect(frame){
+        const [fw, fh] = frameSize(frame), k = Math.min(1, DETECT_SIDE / Math.max(fw, fh));
+        const w = Math.round(fw * k), h = Math.round(fh * k);
+        const bitmap = await createImageBitmap(frame, { resizeWidth:w, resizeHeight:h });
+        const r = await call({ type:'detect', frame:bitmap }, [bitmap], 10000);
+        return { objects: normalize(r.objects, w, h), ms: r.ms };
+      }
+    };
+  } catch (e) { close(); throw e; }
+}
+// 瀏覽器無法在背景執行緒執行模型時的備援
+async function mainDetector(url){
+  const mp = await import(MP_BASE + '/vision_bundle.mjs');
+  const d = await createDetector(mp, await mp.FilesetResolver.forVisionTasks(MP_BASE + '/wasm'), url);
+  return { ...d, inWorker:false,
+    async detect(frame){
+      const [w, h] = frameSize(frame), t = performance.now();
+      const objects = timed('模型辨識', () => d.detect(frame));
+      return { objects: normalize(objects, w, h), ms: performance.now() - t };
+    }
+  };
+}
 function ensureDetector(key){
   if (detector && detectorModel === key) return Promise.resolve();
   return detectorLoad ||= loadDetector(key).finally(() => { detectorLoad = null; });
@@ -786,19 +921,19 @@ async function loadDetector(key){
   const m = MODELS[key];
   log(`載入偵測模型 ${m.name} 中…`);
   try {
-    const mp = await import(MP_BASE + '/vision_bundle.mjs');
-    const fileset = await mp.FilesetResolver.forVisionTasks(MP_BASE + '/wasm');
-    const make = delegate => mp.ObjectDetector.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: m.url, delegate },
-      runningMode: 'VIDEO', scoreThreshold: 0.1, maxResults: 50   // 門檻要和滑桿下限一致
-    });
-    let next, delegate = 'GPU';
-    try { next = await make('GPU'); }
-    catch (e) { log(`GPU 無法使用（${e.message || e}），改用 CPU`); delegate = 'CPU'; next = await make('CPU'); }
+    let next;
+    try { next = await workerDetector(m.url); }
+    catch (e) {
+      log(`背景執行緒無法執行模型（${e.message || e}），改在主執行緒執行`, 'err');
+      next = await mainDetector(m.url);
+    }
+    if (next.gpuError) log(`GPU 無法使用（${next.gpuError}），改用 CPU`);
+    if (next.warmError) log('模型暖機失敗，第一次辨識可能較慢：' + next.warmError, 'err');
     const old = detector;
     detector = next; detectorModel = key; detectTimes = [];
     try { old?.close(); } catch {}
-    log(`偵測模型已載入：${m.name}（${delegate}）`, 'ok');
+    clearFound();
+    log(`偵測模型已載入：${m.name}（${next.delegate}，${next.inWorker ? '背景執行緒' : '主執行緒'}，暖機 ${Math.round(next.warmMs)} 毫秒）`, 'ok');
   } catch (e) {
     log(`${m.name} 載入失敗：${e.message || e}`, 'err');
     e.model = key;
@@ -879,7 +1014,7 @@ function stopMonitor(){
   const wasCont = !!cont;
   stopCont();
   dropPre();
-  monitoring = false; dets = []; mo.boxes = []; mo.objs = []; mo.shapes = []; activeZones = new Set(); mo.prev = null; ev.state = 'idle';
+  monitoring = false; dets = []; clearFound(); mo.boxes = []; mo.objs = []; mo.shapes = []; activeZones = new Set(); mo.prev = null; ev.state = 'idle';
   syncMonBtn();
   try { wakeLock?.release(); } catch {} wakeLock = null;
   log(wasCont ? '錄影已停止' : '監控已停止');
@@ -1086,12 +1221,11 @@ function movingShapes(found, W, H, now){
   return objs.concat(others);
 }
 // 移動偵測決定是否觸發；模型只在觸發時執行，只影響框怎麼畫
-function markMotion(W, H, now, moving){
+function markMotion(now, moving){
   if (!moving){ mo.objs = []; mo.shapes = []; return; }
   if (!detector){ mo.objs = []; mo.shapes = mo.boxes.filter(b => b.hit); return; }   // 沒有模型：沿用移動框
-  const found = detectObjects(W, H, now, en => MOVING_CLS.has(en))
-    .map(d => ({ x:d.x / W, y:d.y / H, w:d.w / W, h:d.h / H, cls:d.cls }));
-  mo.shapes = movingShapes(found, mc.width, mc.height, now)
+  const objects = recentObjects(now, n => MOVING_CLS.has(n)).map(o => ({ x:o.x, y:o.y, w:o.w, h:o.h, cls:o.name }));
+  mo.shapes = movingShapes(objects, mc.width, mc.height, now)
     .filter(b => [...b.ids].some(id => activeZones.has(id)));                        // 只畫觸發中警示區的框
 }
 
@@ -1118,29 +1252,35 @@ function detectSource(W, H){
   drawVideo(dctx, W, H);
   return dc;
 }
-// 執行一次模型辨識，回傳類別符合且達信心門檻的物體（座標為畫布像素）
-function detectObjects(W, H, now, want){
-  let res = null;
-  const src = detectSource(W, H);
-  const t0 = performance.now();
-  try { res = detector.detectForVideo(src, now); } catch (e) { log('偵測錯誤：' + (e.message || e), 'err'); }
-  // 載入模型後取前 20 次的中間值，方便比較兩個模型的速度
-  if (detectTimes && detectTimes.push(performance.now() - t0) === 20){
-    const ms = detectTimes.sort((x, y) => x - y)[10];
-    log(`${MODELS[detectorModel].name} 單次辨識約 ${Math.round(ms)} 毫秒${ms > DETECT_MS ? '，畫面可能卡頓' : ''}`, ms > DETECT_MS ? 'err' : '');
-    detectTimes = null;
-  }
-  if (!res) return [];
-  const vw = src.videoWidth || src.width || W, vh = src.videoHeight || src.height || H;
-  const sx = W / vw, sy = H / vh;
-  return res.detections
-    .filter(d => d.categories[0] && d.categories[0].score >= S.score && want((d.categories[0].categoryName || '').toLowerCase()))
-    .map(d => {
-      const c = d.categories[0], en = (c.categoryName || '').toLowerCase();
-      return { x:d.boundingBox.originX*sx, y:d.boundingBox.originY*sy, w:d.boundingBox.width*sx, h:d.boundingBox.height*sy,
-               score:c.score, cls:en, name: ZH[en] || c.categoryName, hit:false };
-    });
+// 最近一次辨識結果（座標 0~1）。detectGen 用來丟掉畫面改變前送出的舊結果
+let found = { objects:[], at:-Infinity }, detectGen = 0, detecting = false, detectErrorAt = -Infinity;
+function clearFound(){ detectGen++; found = { objects:[], at:-Infinity }; }
+// 送出目前影格辨識；上一格還沒辨識完就略過
+async function requestDetect(){
+  if (!detector || detecting) return;
+  detecting = true;
+  const backend = detector, gen = detectGen;
+  try {
+    const r = await backend.detect(detectSource(canvas.width, canvas.height));
+    if (gen !== detectGen || backend !== detector) return;
+    found = { objects:r.objects, at:performance.now() };
+    noteSpeed(r.ms);
+  } catch (e) {
+    if (backend === detector && performance.now() - detectErrorAt > 5000){
+      detectErrorAt = performance.now();
+      log('偵測錯誤：' + (e.message || e), 'err');
+    }
+  } finally { detecting = false; }
 }
+// 載入模型後取前 20 次的中間值，方便比較兩個模型的速度
+function noteSpeed(ms){
+  if (!detectTimes || detectTimes.push(ms) < 20) return;
+  const mid = detectTimes.sort((x, y) => x - y)[10], slow = !detector.inWorker && mid > DETECT_MS;
+  log(`${MODELS[detectorModel].name} 單次辨識約 ${Math.round(mid)} 毫秒（${detector.inWorker ? '背景執行緒' : '主執行緒'}）${slow ? '，畫面可能卡頓' : ''}`, slow ? 'err' : '');
+  detectTimes = null;
+}
+// 尚未過期、達信心門檻且類別符合的物體
+const recentObjects = (now, want) => now - found.at > STALE_MS ? [] : found.objects.filter(o => o.score >= S.score && want(o.name));
 function runDetect(now){
   lastDetect = now;
   const W = canvas.width, H = canvas.height;
@@ -1148,11 +1288,15 @@ function runDetect(now){
   if (S.trigger === 'cont'){ activeZones = new Set(); setPill(); return; }
   let hitNames;
   if (S.trigger === 'person'){
-    if (detector) dets = detectObjects(W, H, now, en => en === 'person');   // 只辨識人體
+    requestDetect();
+    dets = recentObjects(now, n => n === 'person').map(o =>    // 只辨識人體
+      ({ x:o.x * W, y:o.y * H, w:o.w * W, h:o.h * H, score:o.score, cls:'person', name: ZH.person || 'person', hit:false }));
     hitNames = personHits(W, H);
   } else {
-    hitNames = motionHits();
-    markMotion(W, H, now, hitNames.size > 0);
+    hitNames = timed('移動偵測', motionHits);
+    const moving = hitNames.size > 0;
+    if (moving) requestDetect();                      // 有移動才辨識
+    markMotion(now, moving);
   }
   updateEvent(hitNames, now);
 }
@@ -1194,13 +1338,14 @@ function newRecorder(onStop){
   const audio = recAudioTrack();
   const recStream = audio ? new MediaStream([...outStream.getVideoTracks(), audio]) : outStream;
   const mime = pickMime(!!audio);
-  const rec = new MediaRecorder(recStream, { videoBitsPerSecond:2000000, videoKeyFrameIntervalDuration:KEYFRAME_MS, ...(audio ? { audioBitsPerSecond:128000 } : {}), ...(mime ? { mimeType:mime } : {}) });
+  const bps = S.trigger === 'cont' ? CONT_BPS : VIDEO_BPS;
+  const rec = new MediaRecorder(recStream, { videoBitsPerSecond:bps, videoKeyFrameIntervalDuration:KEYFRAME_MS, ...(audio ? { audioBitsPerSecond:128000 } : {}), ...(mime ? { mimeType:mime } : {}) });
   const t0 = performance.now();
-  const r = { rec, chunks:[], mime: rec.mimeType || mime || 'video/webm', t0, trigAt:t0, pre:0, standby:false, tEnd:0, date:new Date(), discard:false, zones:[], w:canvas.width, h:canvas.height, trig:S.trigger, audio:!!audio };
+  const r = { rec, bps, chunks:[], mime: rec.mimeType || mime || 'video/webm', t0, trigAt:t0, pre:0, standby:false, tEnd:0, date:new Date(), discard:false, zones:[], w:canvas.width, h:canvas.height, trig:S.trigger, audio:!!audio };
   rec.onerror = e => log('錄影錯誤：' + (e.error?.name || '') + ' ' + (e.error?.message || ''), 'err');
   rec.ondataavailable = e => { if (e.data && e.data.size) r.chunks.push(e.data); };
   rec.onstop = () => onStop(r);
-  rec.start(1000);
+  timed('啟動錄影器', () => rec.start(1000));
   return r;
 }
 function startRec(){
@@ -1300,10 +1445,23 @@ async function onRecStop(r){
   let blob = new Blob(r.chunks, { type: r.mime });
   let dur = (r.tEnd - r.t0) / 1000;
   const extra = cutAt(r);                                 // 超過預錄秒數的開頭
+  const t0 = performance.now();
   try { const t = await remuxClip(blob, extra); blob = t.blob; dur -= t.removed; }
   catch (e) { log('影片重新封裝失敗，保留原始檔（預錄未裁切，部分程式可能無法播放）：' + (e.message || e), 'err'); }
+  const packMs = performance.now() - t0;
   saveVideo(blob, { dur, date: r.date, zones: r.zones, w: r.w, h: r.h, trig: r.trig, audio: r.audio, gif: r.gif });
+  logClipStats(blob, r, packMs);
   if (r.gif?.confirmed) buildGif(r.gif, blob, 0, false);  // 錄影中還沒做出 GIF 的，用完成的影片做
+}
+// 記錄成品的解析度、實際張數與位元率，用來判斷畫面模糊的原因
+async function logClipStats(blob, { w, h, bps }, packMs){
+  try {
+    const mb = await loadMb();
+    const input = new mb.Input({ source: new mb.BlobSource(blob), formats: mb.ALL_FORMATS });
+    const st = await (await input.getPrimaryVideoTrack()).computePacketStats(300);   // 取前 300 張統計
+    const fps = st.averagePacketRate;
+    log(`影片品質：${w}×${h}、${fps.toFixed(0)} 張/秒、影像 ${(st.averageBitrate / 1e6).toFixed(2)} Mbps（目標 ${bps / 1e6}），封裝 ${Math.round(packMs)} 毫秒`, fps < LOW_FPS ? 'err' : '');
+  } catch (e) { log('讀取影片資訊失敗：' + (e.message || e), 'err'); }
 }
 function saveVideo(blob, info){
   const clip = {
@@ -1349,7 +1507,7 @@ function syncDirUi(){
   $('btnDirClear').hidden = !saveDir;
   $('dirInfo').textContent = !canPickDir ? '此瀏覽器不支援指定資料夾（需 Chrome／Edge 電腦版）'
     : !saveDir ? '未指定：影片經由瀏覽器下載'
-    : dirGranted ? `影片完成後直接寫入「${saveDir.name}」資料夾。若在 RAM disk，重開機或斷電後檔案會消失`
+    : dirGranted ? `影片完成後直接寫入「${saveDir.name}」資料夾`
     : `已指定「${saveDir.name}」；按「開始監控／錄影」時會詢問寫入權限`;
 }
 // 需在點按當下呼叫，瀏覽器才會顯示授權視窗
@@ -1556,11 +1714,14 @@ async function buildGif(job, blob, from, partial){
     if (job.done || (partial && len < GIF_SEC - 0.2)) return;
     if (!list.length) throw new Error('影片沒有可用的畫面');
     job.done = true;
+    const t0 = performance.now();
     const { GIFEncoder, quantize, applyPalette } = await loadGifLib();
     const gif = GIFEncoder();
     for (const data of list){
-      const palette = quantize(data, 256);
-      gif.writeFrame(applyPalette(data, palette), w, h, { palette, delay: 1000 / GIF_FPS });
+      timed('製作 GIF', () => {
+        const palette = quantize(data, 256);
+        gif.writeFrame(applyPalette(data, palette), w, h, { palette, delay: 1000 / GIF_FPS });
+      });
       if (!document.hidden) await new Promise(r => setTimeout(r));    // 讓出主執行緒，偵測與錄影不中斷（背景分頁計時器會變慢，直接做完）
     }
     gif.finish();
@@ -1568,7 +1729,7 @@ async function buildGif(job, blob, from, partial){
     job.w = w; job.h = h;
     job.name = `iCam_${fmtStamp(job.date)}.gif`;
     job.dur = list.length / GIF_FPS;
-    log(`GIF 完成：${job.name}（${list.length} 張，${fmtSize(job.blob.size)}）`, 'ok');
+    log(`GIF 完成：${job.name}（${list.length} 張，${fmtSize(job.blob.size)}，編碼 ${((performance.now() - t0) / 1000).toFixed(1)} 秒）`, 'ok');
     renderClips();
     if (S.autoTg) sendGif(job, true);
   } catch (e) {
@@ -1786,15 +1947,16 @@ function drawLayer(now){
 }
 function loop(now){
   requestAnimationFrame(loop);
+  perfTick(now);
   if (stream && video.readyState >= 2 && video.videoWidth){
     const [vw, vh] = viewSize();
     if (canvas.width !== vw || canvas.height !== vh){
       cutSeg(); cutEventRec(); dropPre();      // 畫面尺寸改變（旋轉、分頁縮放等）：接新的一段，暫錄重來
       stopTracks(outStream); outStream = null; // 重建錄影串流，避免新段第一格仍是舊尺寸
-      canvas.width = vw; canvas.height = vh; fit();
+      canvas.width = vw; canvas.height = vh; fit(); clearFound();
       resizedAt = now;
     }
-    drawVideo(ctx, vw, vh);
+    timed('畫面繪製', () => drawVideo(ctx, vw, vh));
     resumeEventRec(now);
     if (monitoring && now - lastDetect >= DETECT_MS) runDetect(now);
   } else {
