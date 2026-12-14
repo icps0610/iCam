@@ -1788,13 +1788,16 @@ function renderZones(){
 }
 
 /* ---------- 繪製 ---------- */
+// 物體標籤先以不透明畫在暫存畫布，再整塊半透明貼上，底色和文字的透明度才會一致
+const TAG_ALPHA = 0.5;      // 物體標籤的不透明度（越小越透明）
+const tagPad = document.createElement('canvas'), tagCtx = tagPad.getContext('2d');
 function drawOverlay(now){
   const W = canvas.width, H = canvas.height, k = Math.max(W, H) / 1280;
   const lab = Math.max(28 * k, 14);                // 標籤與時間字級：只依影像尺寸（會錄進影片，不可隨視窗大小變）
   ctx.lineJoin = 'round';
   // 未設定警示區：整個畫面為警示區（虛線邊框）→ 依需求不顯示框線與文字
   // 變化區域（移動錄影模式）→ 依需求不顯示紅色虛線框
-  // 偵測框與標籤（不透明度 75%）
+  // 偵測框（不透明度 75%）與標籤（TAG_ALPHA，含文字）
   ctx.save(); ctx.globalAlpha = 0.75;
   for (const d of dets){
     const isP = d.cls === 'person';
@@ -1802,11 +1805,18 @@ function drawOverlay(now){
     ctx.strokeStyle = c; ctx.lineWidth = (isP ? 3.5 : 2.5) * k; ctx.strokeRect(d.x, d.y, d.w, d.h);
     const label = `${d.name} ${Math.round(d.score*100)}%`;
     ctx.save();
-    ctx.font = `700 ${lab}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; ctx.textBaseline = 'middle';
+    ctx.font = `700 ${lab}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
     const lh = lab * 1.35, tw = ctx.measureText(label).width + lab * 0.7;
     const lx = Math.max(0, Math.min(d.x, W - tw)), ly = d.y - lh >= 0 ? d.y - lh : d.y;   // 上方放不下就放到框內
-    ctx.fillStyle = c; ctx.fillRect(lx, ly, tw, lh);
-    ctx.fillStyle = '#04120c'; ctx.fillText(label, lx + lab * 0.35, ly + lh / 2);
+    const pw = Math.ceil(tw), ph = Math.ceil(lh);
+    if (tagPad.width < pw) tagPad.width = pw;               // 只放大不縮小，避免每格重新配置
+    if (tagPad.height < ph) tagPad.height = ph;
+    tagCtx.clearRect(0, 0, tagPad.width, tagPad.height);
+    tagCtx.font = ctx.font; tagCtx.textBaseline = 'middle';
+    tagCtx.fillStyle = c; tagCtx.fillRect(0, 0, pw, ph);
+    tagCtx.fillStyle = '#04120c'; tagCtx.fillText(label, lab * 0.35, lh / 2);
+    ctx.globalAlpha = TAG_ALPHA;
+    ctx.drawImage(tagPad, 0, 0, pw, ph, lx, ly, pw, ph);
     ctx.restore();
   }
   ctx.restore();
