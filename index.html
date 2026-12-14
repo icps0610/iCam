@@ -76,9 +76,17 @@ select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 #visitList{max-height:260px;overflow:auto}
 #clipList li{gap:6px;padding:6px 8px}
 #clipList .grow>div{font-size:13px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
-.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
-.field.full{grid-column:1/-1}
+.fields{display:flex;flex-direction:column;gap:8px}
+/* 表單欄位一律排成一行：標題、欄位、單位 */
+.field{display:grid;grid-template-columns:minmax(0,1fr) 72px 2.4em;align-items:center;column-gap:8px;font-size:13px;color:var(--text)}
+.field input[type=number]{text-align:right}
+.field .unit{font-size:12px;color:var(--muted)}
+.field.sel{grid-template-columns:4.6em minmax(0,1fr)}
+.field.range{grid-template-columns:auto minmax(0,1fr) 2.4em}
+.field.range b{font-size:12px}
+@media (max-width:340px){
+  .field{grid-template-columns:minmax(0,1fr) 56px 2.2em;column-gap:6px;font-size:12px}
+}
 .app[data-trig="person"] .only-motion{display:none}
 .app[data-trig="cont"] .only-motion,.app[data-trig="cont"] .only-event{display:none}
 .app:not([data-trig="cont"]) .only-cont{display:none}
@@ -146,7 +154,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <details class="card only-event" data-card="visit">
       <summary>人臉偵測</summary>
       <div class="card-body">
-        <label class="switch"><span>偵測到時裁切人臉（觸發後 5 秒內）</span><input type="checkbox" role="switch" data-k="faceCut"></label>
+        <label class="field"><span>裁切人臉秒數（0＝不偵測）</span><input type="number" data-k="faceSec" min="0" step="1"><span class="unit">秒</span></label>
         <ul id="visitList" class="list"></ul>
         <button id="btnVisitClear" class="btn sm" type="button">清除紀錄</button>
       </div>
@@ -162,7 +170,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <details class="card" data-card="source">
       <summary>影像來源</summary>
       <div class="card-body">
-        <label class="field">鏡頭
+        <label class="field sel"><span>鏡頭</span>
           <select id="cam" autocomplete="off"><option value="">預設鏡頭</option></select>
         </label>
         <p id="tabHint" class="hint" hidden>擷取分頁（桌面版 Chrome / Edge）：直播請開在另一個視窗，選取該分頁後，在直播分頁按 F（YouTube 全螢幕）讓畫面只剩影片，並讓 iCam 視窗保持可見。</p>
@@ -170,8 +178,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
           <button id="btnRot" class="btn" type="button" disabled title="向左轉 90°（啟動鏡頭後可使用）">↺ 0°</button>
           <button id="btnMir" class="btn" type="button" disabled title="啟動鏡頭後可使用" aria-pressed="false">⇋ 鏡像：關</button>
         </div>
-        <label class="field">音源
-          <select id="mic"><option value="auto">跟隨影像（webcam 麥克風／分頁聲音）</option><option value="none">不錄音</option></select>
+        <label class="field sel"><span>音源</span>
+          <select id="mic"><option value="auto">跟隨影像（webcam／分頁聲音）</option><option value="none">不錄音</option></select>
         </label>
         <p class="hint">音源預設跟隨影像：鏡頭用同一支 webcam 的麥克風（找不到時用系統預設，手機通常是內建麥克風），擷取分頁用分頁聲音。</p>
         <p class="hint">啟動鏡頭、開始監控在畫面右上角。需在 HTTPS 或 localhost 開啟。監控期間請保持此分頁在前景，分頁被切到背景時會暫停偵測與錄影（進行中的一般錄影會先存檔）。</p>
@@ -195,59 +203,37 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <details class="card" data-card="detect">
       <summary>偵測與錄影設定</summary>
       <div class="card-body">
-          <div class="grid2">
-            <label class="field full">觸發條件
+          <div class="fields">
+            <label class="field sel"><span>觸發條件</span>
               <select data-k="trigger">
                 <option value="motion">移動錄影</option>
                 <option value="person">有人進入</option>
                 <option value="cont">持續錄影</option>
               </select>
             </label>
-            <label class="field full only-cont">錄影方式
+            <label class="field only-cont sel"><span>錄影方式</span>
               <select data-k="speed">
                 <option value="normal">一般（含聲音）</option>
                 <option value="lapse">縮時（無聲音）</option>
               </select>
             </label>
-            <label class="field only-cont only-normal">分段長度（分鐘，0＝不分段）
-              <input type="number" data-k="seg" min="0" step="1">
-            </label>
-            <label class="field only-cont only-lapse">分段長度（分鐘，0＝不分段）
-              <input type="number" data-k="lapseMin" min="0" step="1">
-            </label>
-            <label class="field only-cont only-lapse">擷取間隔（秒）
-              <input type="number" data-k="lapseSec" min="60" step="60">
-            </label>
-            <label class="field only-motion">像素變化門檻（越小越敏感）
-              <input type="number" data-k="pix" min="5" max="100" step="5">
-            </label>
-            <label class="field only-motion">變化面積（警示區的 %）
-              <input type="number" data-k="area" min="0.1" step="0.5">
-            </label>
-            <label class="field full">辨識模型
+            <label class="field only-cont only-normal"><span>分段長度（0＝不分段）</span><input type="number" data-k="seg" min="0" step="1"><span class="unit">分鐘</span></label>
+            <label class="field only-cont only-lapse"><span>分段長度（0＝不分段）</span><input type="number" data-k="lapseMin" min="0" step="1"><span class="unit">分鐘</span></label>
+            <label class="field only-cont only-lapse"><span>擷取間隔</span><input type="number" data-k="lapseSec" min="60" step="60"><span class="unit">秒</span></label>
+            <label class="field only-motion"><span>像素變化門檻（越小越敏感）</span><input type="number" data-k="pix" min="5" max="100" step="5"><span class="unit"></span></label>
+            <label class="field only-motion"><span>變化面積（佔警示區）</span><input type="number" data-k="area" min="0.1" step="0.5"><span class="unit">%</span></label>
+            <label class="field sel"><span>辨識模型</span>
               <select id="model" data-k="model">
                 <option value="lite0">Lite0（較快）</option>
                 <option value="lite2">Lite2（較準，較吃效能）</option>
               </select>
             </label>
-            <label class="field full">物體辨識信心門檻（越高越嚴格） <b id="scoreVal" style="color:var(--text)"></b>
-              <input type="range" data-k="score" min="0.2" max="0.95" step="0.05">
-            </label>
-            <label class="field only-event">持續秒數（0＝立即）
-              <input type="number" data-k="dwell" min="0" step="0.5">
-            </label>
-            <label class="field only-event">觸發前預錄（秒，0＝關）
-              <input type="number" data-k="pre" min="0" max="30" step="1">
-            </label>
-            <label class="field only-event">離開後續錄（秒）
-              <input type="number" data-k="post" min="0" step="1">
-            </label>
-            <label class="field only-event">單段最長（秒）
-              <input type="number" data-k="max" min="5" step="5">
-            </label>
-            <label class="field only-event">事件冷卻（秒）
-              <input type="number" data-k="cool" min="0" step="1">
-            </label>
+            <label class="field range"><span>物體辨識信心門檻（越高越嚴格）</span><input type="range" data-k="score" min="0.2" max="0.95" step="0.05"><b id="scoreVal"></b></label>
+            <label class="field only-event"><span>持續秒數（0＝立即）</span><input type="number" data-k="dwell" min="0" step="0.5"><span class="unit">秒</span></label>
+            <label class="field only-event"><span>觸發前預錄（0＝關）</span><input type="number" data-k="pre" min="0" max="30" step="1"><span class="unit">秒</span></label>
+            <label class="field only-event"><span>離開後續錄</span><input type="number" data-k="post" min="0" step="1"><span class="unit">秒</span></label>
+            <label class="field only-event"><span>單段最長</span><input type="number" data-k="max" min="5" step="5"><span class="unit">秒</span></label>
+            <label class="field only-event"><span>事件冷卻</span><input type="number" data-k="cool" min="0" step="1"><span class="unit">秒</span></label>
           </div>
         <label class="switch only-cont"><span>每段完成後自動下載</span><input type="checkbox" role="switch" data-k="autoDl"></label>
         <p class="hint only-cont">按「開始錄影」後持續錄到按下「停止錄影」。瀏覽器詢問是否允許下載多個檔案時請選「允許」。網頁無法得知下載是否成功，已下載的分段會暫留記憶體供重新下載（約 600 MB，手機 300 MB，至少 2 段）。不分段或未自動下載時，影片會留在記憶體，清單最多保留 20 段。</p>
@@ -367,13 +353,15 @@ function bboxHitsPoly(b, poly){
 /* ---------- 狀態 ---------- */
 // 手機瀏覽器不支援分頁擷取（部分 Android 仍有 getDisplayMedia 但呼叫會失敗）
 const isPhone = navigator.userAgentData?.mobile ?? /Android.+Mobile|iPhone|iPod/i.test(navigator.userAgent);
-const DEF = { ver:4, trigger:'motion', pix:25, area:1, score:0.5, model: isPhone ? 'lite0' : 'lite2', pre:3, dwell:1, post:2, max:60, cool:10, autoTg:true, faceCut:true, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
+const DEF = { ver:4, trigger:'motion', pix:25, area:1, score:0.5, model: isPhone ? 'lite0' : 'lite2', pre:3, dwell:1, post:2, max:60, cool:10, autoTg:true, faceSec:10, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
 const stored = load('pz.settings', {});
 // 預設值改版時，只清掉該版改過預設值的項目
 if (!(stored.ver >= 2)){ delete stored.pre; delete stored.post; }
 if (!(stored.ver >= 3)) delete stored.model;
 if (!(stored.ver >= 4) && stored.trigger === 'person') delete stored.trigger;
 delete stored.ver;
+if (stored.faceCut === false && stored.faceSec === undefined) stored.faceSec = 0;   // 原本關閉裁切開關的沿用為不偵測
+delete stored.faceCut;
 delete stored.face; delete stored.faceTh; delete stored.faceTg;   // 舊版人臉辨識的設定
 const S  = Object.assign({}, DEF, stored);
 if (!MODELS[S.model]) S.model = DEF.model;
@@ -401,7 +389,7 @@ const canvas = $('canvas'), ctx = canvas.getContext('2d'), video = $('video'), s
 
 /* ---------- 設定綁定 ---------- */
 // 數值欄位的範圍 [最小, 最大]；lapseSec 允許手動輸入小於 60
-const RANGE = { pix:[5,100], area:[0.1,100], pre:[0,30], dwell:[0], post:[0], max:[5], cool:[0], seg:[0], lapseMin:[0], lapseSec:[1] };
+const RANGE = { pix:[5,100], area:[0.1,100], pre:[0,30], dwell:[0], post:[0], max:[5], cool:[0], faceSec:[0], seg:[0], lapseMin:[0], lapseSec:[1] };
 function clampSetting(k, v){
   if (!Number.isFinite(v)) return DEF[k];
   const [lo, hi = Infinity] = RANGE[k] || [-Infinity];
@@ -420,7 +408,7 @@ document.querySelectorAll('[data-k]').forEach(el => {
     else S[k] = el.value;
     save('pz.settings', S);
     if (k === 'score') $('scoreVal').textContent = S.score.toFixed(2);
-    if (k === 'faceCut' && S.faceCut) preloadFace();
+    if (k === 'faceSec' && S.faceSec > 0) preloadFace();
     if (k === 'model' && (detector || detectorLoad)) applyModel().catch(e => log('物體辨識模型載入失敗：' + (e.message || e), 'err'));
     if (k === 'trigger' || k === 'speed') applyTrig();
     if (k === 'trigger'){
@@ -892,7 +880,7 @@ async function startMonitor(warmup = false){
     loadMb().catch(e => log('影片處理模組載入失敗，無法製作 GIF，預錄長度也可能超過設定值（' + (e.message || e) + '）', 'err'));
     if (!zones.length) log('未設定警示區：整個畫面視為警示區');
     loadGifLib().catch(e => log('GIF 模組載入失敗（' + (e.message || e) + '）', 'err'));
-    if (S.faceCut) preloadFace();
+    if (S.faceSec > 0) preloadFace();
   }
   setPill();
 }
@@ -1069,7 +1057,7 @@ function updateEvent(hitNames, now){
 }
 function confirmEvent(){
   ev.state = 'recording';
-  ev.face = S.faceCut ? startFaceJob(ev.gif?.date || new Date()) : null;
+  ev.face = S.faceSec > 0 ? startFaceJob(ev.gif?.date || new Date()) : null;
   if (ev.gif){ ev.gif.confirmed = true; ev.gif.zones = [...ev.zoneNames]; }
   log(S.trigger === 'person' ? `警示：有人進入 ${[...ev.zoneNames].join('、')}，開始錄影` : `警示：${[...ev.zoneNames].join('、')} 移動錄影，開始錄影`, 'err');
 }
@@ -1520,7 +1508,6 @@ $('btnTest').addEventListener('click', async () => {
 /* ---------- 人臉截圖與出入紀錄 ---------- */
 const FACE_BASE = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15';
 const FACE_MIN = 40;              // 臉寬（像素）小於此不裁切
-const FACE_WINDOW_MS = 5000;      // 觸發後多久內裁切
 const FACE_MAX = 6;               // 每次事件最多幾張
 const VISIT_KEEP = 100;           // 出入紀錄保留筆數
 
@@ -1645,8 +1632,8 @@ function startFaceJob(date){
   return job;
 }
 async function runFaceJob(job){
-  const t0 = performance.now();
-  const live = () => monitoring && ev.face === job && ev.state === 'recording' && performance.now() - t0 < FACE_WINDOW_MS;
+  const t0 = performance.now(), windowMs = S.faceSec * 1000;   // 觸發後多久內裁切
+  const live = () => monitoring && ev.face === job && ev.state === 'recording' && performance.now() - t0 < windowMs;
   try {
     const fa = await loadFace();
     while (live()){
