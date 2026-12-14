@@ -74,7 +74,7 @@ select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .list .empty{color:var(--muted);justify-content:center;background:none;border-style:dashed}
 .thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .thumbs img{display:block;width:56px;height:56px;object-fit:cover;border-radius:6px}
-details .check{margin-bottom:8px}
+.panel>.check{margin-bottom:-10px}
 #visitList{max-height:260px;overflow:auto;margin-bottom:8px}
 #clipList li{gap:6px;padding:6px 8px}
 #clipList .grow>div{font-size:13px}
@@ -133,9 +133,9 @@ details[open] summary{margin-bottom:10px}
       <button id="btnSetClose" class="btn sm">關閉</button>
     </div>
 
+    <label class="check only-event"><input type="checkbox" data-k="faceCut"> 偵測到時裁切人臉（觸發後 5 秒內）</label>
     <details class="only-event">
       <summary>出入紀錄</summary>
-      <label class="check"><input type="checkbox" data-k="faceCut"> 偵測到時裁切人臉（觸發後 5 秒內）</label>
       <ul id="visitList" class="list"></ul>
       <button id="btnVisitClear" class="btn sm" type="button">清除紀錄</button>
     </details>
@@ -148,8 +148,9 @@ details[open] summary{margin-bottom:10px}
     <section>
       <h2>影像來源</h2>
       <label class="field">鏡頭
-        <select id="cam"><option value="">預設鏡頭</option></select>
+        <select id="cam" autocomplete="off"><option value="">預設鏡頭</option></select>
       </label>
+      <p id="tabHint" class="hint" hidden>擷取分頁（桌面版 Chrome / Edge）：直播請開在另一個視窗，選取該分頁後，在直播分頁按 F（YouTube 全螢幕）讓畫面只剩影片，並讓 iCam 視窗保持可見。</p>
       <div class="row">
         <button id="btnRot" class="btn" type="button" disabled title="向左轉 90°（啟動鏡頭後可使用）">↺ 0°</button>
         <button id="btnMir" class="btn" type="button" disabled title="啟動鏡頭後可使用" aria-pressed="false">⇋ 鏡像：關</button>
@@ -159,8 +160,6 @@ details[open] summary{margin-bottom:10px}
       </label>
       <p class="hint">音源預設跟隨影像：鏡頭用同一支 webcam 的麥克風（找不到時用系統預設，手機通常是內建麥克風），擷取分頁用分頁聲音。</p>
       <p class="hint">啟動鏡頭、開始監控在畫面右上角。需在 HTTPS 或 localhost 開啟。監控期間請保持此分頁在前景，分頁被切到背景時會暫停偵測與錄影（進行中的一般錄影會先存檔）。</p>
-      <button id="btnTab" class="btn" title="以瀏覽器分頁畫面作為影像來源（例如 YouTube 直播）">擷取分頁</button>
-      <p class="hint">擷取分頁（桌面版 Chrome / Edge）：直播請開在另一個視窗，選取該分頁後，在直播分頁按 F（YouTube 全螢幕）讓畫面只剩影片，並讓 iCam 視窗保持可見。</p>
     </section>
 
     <section class="only-event">
@@ -342,11 +341,12 @@ function bboxHitsPoly(b, poly){
 /* ---------- 狀態 ---------- */
 // 手機瀏覽器不支援分頁擷取（部分 Android 仍有 getDisplayMedia 但呼叫會失敗）
 const isPhone = navigator.userAgentData?.mobile ?? /Android.+Mobile|iPhone|iPod/i.test(navigator.userAgent);
-const DEF = { ver:3, trigger:'motion', pix:25, area:1, score:0.5, model: isPhone ? 'lite0' : 'lite2', pre:3, dwell:1, post:2, max:60, cool:10, autoTg:true, faceCut:true, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
+const DEF = { ver:4, trigger:'motion', pix:25, area:1, score:0.5, model: isPhone ? 'lite0' : 'lite2', pre:3, dwell:1, post:2, max:60, cool:10, autoTg:true, faceCut:true, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
 const stored = load('pz.settings', {});
 // 預設值改版時，只清掉該版改過預設值的項目
 if (!(stored.ver >= 2)){ delete stored.pre; delete stored.post; }
 if (!(stored.ver >= 3)) delete stored.model;
+if (!(stored.ver >= 4) && stored.trigger === 'person') delete stored.trigger;
 delete stored.ver;
 delete stored.face; delete stored.faceTh; delete stored.faceTg;   // 舊版人臉辨識的設定
 const S  = Object.assign({}, DEF, stored);
@@ -484,15 +484,16 @@ async function refreshDevices(){
   try {
     const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
     const activeId = stream?.getVideoTracks()[0]?.getSettings().deviceId;
-    const sel = $('cam'); const cur = sel.value;
+    const sel = $('cam'); const cur = sel.value === TAB ? lastCam : sel.value;
     sel.innerHTML = '';
     list.forEach((d, i) => {
       const o = document.createElement('option');
       o.value = d.deviceId; o.textContent = d.label || `鏡頭 ${i+1}`;
       sel.appendChild(o);
     });
-    if (!list.length){ sel.innerHTML = '<option value="">預設鏡頭</option>'; return; }
-    sel.value = list.some(d => d.deviceId === (activeId || cur)) ? (activeId || cur) : list[0].deviceId;
+    if (!list.length) sel.innerHTML = '<option value="">預設鏡頭</option>';
+    addTabOption(sel);
+    if (list.length) sel.value = list.some(d => d.deviceId === (activeId || cur)) ? (activeId || cur) : list[0].deviceId;
   } catch {}
 }
 
@@ -632,10 +633,15 @@ function toggleMirror(){
 
 const SRC_NAME = { cam:'鏡頭', tab:'分頁擷取' };
 const canCapture = !isPhone && !!navigator.mediaDevices?.getDisplayMedia;
+const TAB = '__tab';              // 鏡頭選單裡「擷取分頁」這一項的值
+let lastCam = '';                 // 最近用的鏡頭：取消分頁擷取時選回它
+function addTabOption(sel){ if (canCapture) sel.add(new Option('擷取分頁（直播畫面）', TAB)); }
+const startPicked = () => $('cam').value === TAB ? startTab() : startCamera();
 
 function syncSourceUi(){
-  $('btnCam').textContent = source === 'cam' ? '停止鏡頭' : '啟動鏡頭';
-  $('btnTab').textContent = source === 'tab' ? '停止擷取' : '擷取分頁';
+  const tabPicked = $('cam').value === TAB;
+  $('btnCam').textContent = source === 'tab' ? '停止擷取' : tabPicked ? '擷取分頁' : source === 'cam' ? '停止鏡頭' : '啟動鏡頭';
+  $('tabHint').hidden = !tabPicked;
   $('btnRot').disabled = source !== 'cam';
   $('btnRot').textContent = `↺ ${shownRot()}°`;
   $('btnMir').disabled = source !== 'cam';
@@ -648,7 +654,7 @@ function setBusy(on){
   busy = on;
   $('btnMon').disabled = on && !monitoring;
   $('btnCam').disabled = on;
-  $('btnTab').disabled = on || !canCapture;
+  $('cam').disabled = on;
 }
 function releaseStream(){
   if (monitoring) stopMonitor();
@@ -665,7 +671,8 @@ async function useStream(s, kind){
   s.getVideoTracks()[0].addEventListener('ended', () => { if (stream === s) stopSource(); });
   video.srcObject = s;
   await video.play();
-  if (kind === 'cam') await refreshDevices();
+  if (kind === 'cam'){ await refreshDevices(); lastCam = $('cam').value; }
+  else $('cam').value = TAB;
   syncSourceUi();
   log(`${SRC_NAME[kind]}已啟動`, 'ok');
   setPill();
@@ -715,12 +722,18 @@ async function startTab(){
     releaseStream();                  // 取得新來源後才停掉舊的，取消選取時原來源不受影響
     await useStream(s, 'tab');
   } catch (e) {
-    if (e.name === 'NotAllowedError') log('已取消分頁擷取，或瀏覽器未允許');
-    else log('分頁擷取失敗：' + (e.name || '') + ' ' + (e.message || e), 'err');
+    // InvalidStateError：瀏覽器要求要剛點過畫面，保留選項讓使用者按右上角按鈕
+    if (e.name === 'InvalidStateError') log('請按畫面右上角「擷取分頁」選擇要擷取的分頁');
+    else {
+      if (e.name === 'NotAllowedError') log('已取消分頁擷取，或瀏覽器未允許');
+      else log('分頁擷取失敗：' + (e.name || '') + ' ' + (e.message || e), 'err');
+      $('cam').value = lastCam || $('cam').options[0].value;
+    }
     s?.getTracks().forEach(t => t.stop());
     if (s && stream === s) releaseStream();
   } finally {
     setBusy(false);
+    syncSourceUi();
   }
 }
 function stopSource(){
@@ -728,12 +741,25 @@ function stopSource(){
   releaseStream();
   log(`${name}已停止`);
 }
-$('btnCam').addEventListener('click', () => source === 'cam' ? stopSource() : startCamera());
-$('btnTab').addEventListener('click', () => source === 'tab' ? stopSource() : startTab());
-$('cam').addEventListener('change', () => { if (source === 'cam') startCamera(); });
+$('btnCam').addEventListener('click', () => {
+  if (source === 'tab') stopSource();
+  else if ($('cam').value === TAB) startTab();
+  else if (source === 'cam') stopSource();
+  else startCamera();
+});
+$('cam').addEventListener('change', () => {
+  if ($('cam').value === TAB){
+    syncSourceUi();
+    if (source !== 'tab') startTab();
+    return;
+  }
+  lastCam = $('cam').value;
+  if (source) startCamera();               // 使用中：直接換來源
+  else syncSourceUi();
+});
 $('btnRot').addEventListener('click', rotateLeft);
 $('btnMir').addEventListener('click', toggleMirror);
-if (!canCapture) $('btnTab').hidden = true;   // 不支援就不顯示，避免佔用工具列空間
+addTabOption($('cam'));
 
 /* ---------- 偵測模型 ---------- */
 function ensureDetector(key){
@@ -829,7 +855,7 @@ async function startMonitor(warmup = false){
     loadMb().catch(e => log('影片處理模組載入失敗，無法製作 GIF，預錄長度也可能超過設定值（' + (e.message || e) + '）', 'err'));
     if (!zones.length) log('未設定警示區：整個畫面視為警示區');
     loadGifLib().catch(e => log('GIF 模組載入失敗（' + (e.message || e) + '）', 'err'));
-    if (S.faceCut && source === 'cam') preloadFace();
+    if (S.faceCut) preloadFace();
   }
   setPill();
 }
@@ -854,7 +880,7 @@ $('btnMon').addEventListener('click', async () => {
     await ensureDirPermission();           // 放在最前面：授權視窗需要點按動作
     const autoStart = !stream;
     if (autoStart){
-      await startCamera();                 // 還沒有影像來源：先開鏡頭
+      await startPicked();                 // 還沒有影像來源：依選單開鏡頭或擷取分頁
       if (!stream) return;                 // 開啟失敗或未允許
     }
     await startMonitor(autoStart);
@@ -1006,7 +1032,7 @@ function updateEvent(hitNames, now){
 }
 function confirmEvent(){
   ev.state = 'recording';
-  ev.face = S.faceCut && source === 'cam' ? startFaceJob(ev.gif?.date || new Date()) : null;   // 只裁切鏡頭畫面
+  ev.face = S.faceCut ? startFaceJob(ev.gif?.date || new Date()) : null;
   if (ev.gif){ ev.gif.confirmed = true; ev.gif.zones = [...ev.zoneNames]; }
   log(S.trigger === 'person' ? `警示：有人進入 ${[...ev.zoneNames].join('、')}，開始錄影` : `警示：${[...ev.zoneNames].join('、')} 移動錄影，開始錄影`, 'err');
 }
