@@ -1190,19 +1190,27 @@ function preTick(now){
   catch (e) { log('預錄啟動失敗：' + (e.message || e), 'err'); preRetryAt = now + 5000; return; }
   if (pre.length > 2) dropRec(pre.shift());
 }
-// 從開頭裁掉約 sec 秒：以該時間點前最近的關鍵影格為起點，直接複製影音資料（不重新編碼）
-async function trimStart(blob, sec){
+// MediaRecorder 錄出的 MP4 是分段式（fragmented），沒有總長度與索引，LINE 等程式不會當成影片播放，
+// 所以一律重新封裝成一般 MP4；sec > 0 時同時從開頭裁掉約 sec 秒（以該時間點前最近的關鍵影格為起點）。
+// 只搬移影音資料，不重新編碼。
+async function remuxClip(blob, sec){
+  const isMp4 = blob.type.includes('mp4');
+  if (!isMp4 && !(sec > 0)) return { blob, removed:0 };
   const mb = await loadMb();
   const input = new mb.Input({ source: new mb.BlobSource(blob), formats: mb.ALL_FORMATS });
-  const track = await input.getPrimaryVideoTrack();
-  const key = await new mb.EncodedPacketSink(track).getKeyPacket(sec, { verifyKeyPackets:true });
-  if (!key || key.timestamp <= 0.1) return { blob, removed:0 };
-  const format = blob.type.includes('mp4') ? new mb.Mp4OutputFormat() : new mb.WebMOutputFormat();
+  let start = 0;
+  if (sec > 0){
+    const track = await input.getPrimaryVideoTrack();
+    const key = await new mb.EncodedPacketSink(track).getKeyPacket(sec, { verifyKeyPackets:true });
+    if (key && key.timestamp > 0.1) start = key.timestamp;
+  }
+  if (!isMp4 && !start) return { blob, removed:0 };
+  const format = isMp4 ? new mb.Mp4OutputFormat({ fastStart:'in-memory' }) : new mb.WebMOutputFormat();
   const output = new mb.Output({ format, target: new mb.BufferTarget() });
-  const conv = await mb.Conversion.init({ input, output, trim:{ start: key.timestamp }, showWarnings:false });
+  const conv = await mb.Conversion.init({ input, output, ...(start ? { trim:{ start } } : {}), showWarnings:false });
   if (!conv.isValid || conv.discardedTracks.length) throw new Error('無法轉封裝');
   await conv.execute();
-  return { blob: new Blob([output.target.buffer], { type: blob.type }), removed: key.timestamp };
+  return { blob: new Blob([output.target.buffer], { type: blob.type }), removed: start };
 }
 
 async function onRecStop(r){
@@ -1211,10 +1219,8 @@ async function onRecStop(r){
   let blob = new Blob(r.chunks, { type: r.mime });
   let dur = (r.tEnd - r.t0) / 1000;
   const extra = cutAt(r);                                 // 超過預錄秒數的開頭
-  if (extra > 0){
-    try { const t = await trimStart(blob, extra); blob = t.blob; dur -= t.removed; }
-    catch (e) { log('預錄裁切失敗，保留完整長度：' + (e.message || e), 'err'); }
-  }
+  try { const t = await remuxClip(blob, extra); blob = t.blob; dur -= t.removed; }
+  catch (e) { log('影片重新封裝失敗，保留原始檔（預錄未裁切，部分程式可能無法播放）：' + (e.message || e), 'err'); }
   saveVideo(blob, { dur, date: r.date, zones: r.zones, w: r.w, h: r.h, trig: r.trig, audio: r.audio, gif: r.gif });
   if (r.gif?.confirmed) buildGif(r.gif, blob, 0, false);  // 錄影中還沒做出 GIF 的，用完成的影片做
 }
