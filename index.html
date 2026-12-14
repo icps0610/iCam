@@ -349,13 +349,14 @@ function bboxHitsPoly(b, poly){
 /* ---------- 狀態 ---------- */
 // 手機瀏覽器不支援分頁擷取（部分 Android 仍有 getDisplayMedia 但呼叫會失敗）
 const isPhone = navigator.userAgentData?.mobile ?? /Android.+Mobile|iPhone|iPod/i.test(navigator.userAgent);
-const DEF = { ver:5, trigger:'motion', pix:25, area:0.2, score:0.5, model: isPhone ? 'lite0' : 'lite2', pre:3, dwell:1, post:2, max:60, cool:10, autoTg:true, alpha:0.45, speed:'normal', seg:5, lapseMin:0, lapseSec:60, autoDl:true };
+const DEF = { ver:6, trigger:'motion', pix:25, area:0.2, score:0.5, model: isPhone ? 'lite0' : 'lite2', pre:2, dwell:1, post:2, max:60, cool:5, autoTg:true, alpha:0.45, speed:'normal', seg:5, lapseMin:0, lapseSec:60, autoDl:true };
 const stored = load('pz.settings', {});
 // 預設值改版時，只清掉該版改過預設值的項目
 if (!(stored.ver >= 2)){ delete stored.pre; delete stored.post; }
 if (!(stored.ver >= 3)) delete stored.model;
 if (!(stored.ver >= 4) && stored.trigger === 'person') delete stored.trigger;
 if (!(stored.ver >= 5) && stored.area === 1) delete stored.area;   // 只換掉舊預設值，自行調過的保留
+if (!(stored.ver >= 6)){ if (stored.pre === 3) delete stored.pre; if (stored.cool === 10) delete stored.cool; }
 delete stored.ver;
 delete stored.face; delete stored.faceTh; delete stored.faceTg; delete stored.faceCut; delete stored.faceSec;   // 已移除的人臉功能設定
 const S  = Object.assign({}, DEF, stored);
