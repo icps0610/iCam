@@ -19,7 +19,7 @@ body{background:var(--bg);color:var(--text);font:14px/1.5 "Noto Sans TC","Micros
 #canvas{display:block;background:#000;touch-action:manipulation}
 #canvas.drawing{cursor:crosshair}
 .view{position:relative}
-/* 只顯示在畫面上、不會錄進影片與 GIF 的圖層（繪製中的警示區、紅色閃框） */
+/* 只顯示在畫面上、不會錄進影片與 GIF 的圖層（繪製中的警示區） */
 #layer{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
 .toolbar{position:absolute;top:12px;right:12px;z-index:2;display:flex;gap:6px;align-items:center;flex-wrap:nowrap;white-space:nowrap;justify-content:flex-end;max-width:calc(100% - 96px);padding:6px;border-radius:10px;background:rgba(13,17,23,.72);backdrop-filter:blur(6px);opacity:.88}
 .toolbar:hover{opacity:1}
@@ -71,9 +71,6 @@ select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .list li .sub{display:block;font-size:12px;color:var(--muted)}
 .list:empty{display:none}
 .list .empty{color:var(--muted);justify-content:center;background:none;border-style:dashed}
-.thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-.thumbs img{display:block;width:56px;height:56px;object-fit:cover;border-radius:6px}
-#visitList{max-height:260px;overflow:auto}
 #clipList li{gap:6px;padding:6px 8px}
 #clipList .grow>div{font-size:13px}
 .fields{display:flex;flex-direction:column;gap:8px}
@@ -90,6 +87,7 @@ select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .app[data-trig="person"] .only-motion{display:none}
 .app[data-trig="cont"] .only-motion,.app[data-trig="cont"] .only-event{display:none}
 .app:not([data-trig="cont"]) .only-cont{display:none}
+.app:not([data-trig="person"]) .only-person{display:none}
 .app[data-speed="normal"] .only-lapse{display:none}
 .app[data-speed="lapse"] .only-normal{display:none}
 select:disabled,input:disabled{opacity:.45;cursor:not-allowed}
@@ -151,15 +149,6 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <button id="btnSetClose" class="btn sm">關閉</button>
     </div>
 
-    <details class="card only-event" data-card="visit">
-      <summary>人臉偵測</summary>
-      <div class="card-body">
-        <label class="field"><span>裁切人臉秒數（0＝不偵測）</span><input type="number" data-k="faceSec" min="0" step="1"><span class="unit">秒</span></label>
-        <ul id="visitList" class="list"></ul>
-        <button id="btnVisitClear" class="btn sm" type="button">清除紀錄</button>
-      </div>
-    </details>
-
     <details class="card" data-card="clips">
       <summary>錄影清單</summary>
       <div class="card-body">
@@ -195,7 +184,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
           <button id="btnCancel" class="btn" hidden>取消</button>
         </div>
         <p class="hint" id="drawHint">按「繪製警示區」後，在畫面上依序點選多邊形頂點。</p>
-        <p class="hint">「移動錄影」：警示區內偵測到移動就會錄影（可在參數的「觸發條件」改成「有人進入」）。未設定任何警示區時，整個畫面都是警示區。物體名稱只做標示。</p>
+        <p class="hint">「移動錄影」：警示區內偵測到移動就會錄影（可在參數的「觸發條件」改成「人體偵測」）。移動的物體會以框線標出。未設定任何警示區時，整個畫面都是警示區。</p>
         <ul id="zoneList" class="list"></ul>
       </div>
     </details>
@@ -207,7 +196,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
             <label class="field sel"><span>觸發條件</span>
               <select data-k="trigger">
                 <option value="motion">移動錄影</option>
-                <option value="person">有人進入</option>
+                <option value="person">人體偵測</option>
                 <option value="cont">持續錄影</option>
               </select>
             </label>
@@ -221,14 +210,15 @@ input[type=range]{width:100%;accent-color:var(--accent)}
             <label class="field only-cont only-lapse"><span>分段長度（0＝不分段）</span><input type="number" data-k="lapseMin" min="0" step="1"><span class="unit">分鐘</span></label>
             <label class="field only-cont only-lapse"><span>擷取間隔</span><input type="number" data-k="lapseSec" min="60" step="60"><span class="unit">秒</span></label>
             <label class="field only-motion"><span>像素變化門檻（越小越敏感）</span><input type="number" data-k="pix" min="5" max="100" step="5"><span class="unit"></span></label>
-            <label class="field only-motion"><span>變化面積（佔警示區）</span><input type="number" data-k="area" min="0.1" step="0.5"><span class="unit">%</span></label>
-            <label class="field sel"><span>辨識模型</span>
+            <label class="field only-motion"><span>變化面積（佔警示區）</span><input type="number" data-k="area" data-dec="2" min="0" step="0.5"><span class="unit">%</span></label>
+            <label class="field only-person sel"><span>辨識模型</span>
               <select id="model" data-k="model">
                 <option value="lite0">Lite0（較快）</option>
                 <option value="lite2">Lite2（較準，較吃效能）</option>
               </select>
             </label>
-            <label class="field range"><span>物體辨識信心門檻（越高越嚴格）</span><input type="range" data-k="score" min="0.2" max="0.95" step="0.05"><b id="scoreVal"></b></label>
+            <label class="field only-person range"><span>物體辨識信心門檻</span><input type="range" data-k="score" min="0.1" max="0.95" step="0.05"><b id="scoreVal"></b></label>
+            <label class="field range"><span>標示透明度</span><input type="range" data-k="alpha" min="0.1" max="1" step="0.05"><b id="alphaVal"></b></label>
             <label class="field only-event"><span>持續秒數（0＝立即）</span><input type="number" data-k="dwell" min="0" step="0.5"><span class="unit">秒</span></label>
             <label class="field only-event"><span>觸發前預錄（0＝關）</span><input type="number" data-k="pre" min="0" max="30" step="1"><span class="unit">秒</span></label>
             <label class="field only-event"><span>離開後續錄</span><input type="number" data-k="post" min="0" step="1"><span class="unit">秒</span></label>
@@ -353,16 +343,15 @@ function bboxHitsPoly(b, poly){
 /* ---------- 狀態 ---------- */
 // 手機瀏覽器不支援分頁擷取（部分 Android 仍有 getDisplayMedia 但呼叫會失敗）
 const isPhone = navigator.userAgentData?.mobile ?? /Android.+Mobile|iPhone|iPod/i.test(navigator.userAgent);
-const DEF = { ver:4, trigger:'motion', pix:25, area:1, score:0.5, model: isPhone ? 'lite0' : 'lite2', pre:3, dwell:1, post:2, max:60, cool:10, autoTg:true, faceSec:10, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
+const DEF = { ver:5, trigger:'motion', pix:25, area:0.2, score:0.5, model: isPhone ? 'lite0' : 'lite2', pre:3, dwell:1, post:2, max:60, cool:10, autoTg:true, alpha:0.45, speed:'normal', seg:10, lapseMin:0, lapseSec:60, autoDl:true };
 const stored = load('pz.settings', {});
 // 預設值改版時，只清掉該版改過預設值的項目
 if (!(stored.ver >= 2)){ delete stored.pre; delete stored.post; }
 if (!(stored.ver >= 3)) delete stored.model;
 if (!(stored.ver >= 4) && stored.trigger === 'person') delete stored.trigger;
+if (!(stored.ver >= 5) && stored.area === 1) delete stored.area;   // 只換掉舊預設值，自行調過的保留
 delete stored.ver;
-if (stored.faceCut === false && stored.faceSec === undefined) stored.faceSec = 0;   // 原本關閉裁切開關的沿用為不偵測
-delete stored.faceCut;
-delete stored.face; delete stored.faceTh; delete stored.faceTg;   // 舊版人臉辨識的設定
+delete stored.face; delete stored.faceTh; delete stored.faceTg; delete stored.faceCut; delete stored.faceSec;   // 已移除的人臉功能設定
 const S  = Object.assign({}, DEF, stored);
 if (!MODELS[S.model]) S.model = DEF.model;
 const TG = Object.assign({ token:'', chat:'' }, load('pz.tg', {}));
@@ -382,14 +371,14 @@ let mirror = load('pz.mirror', false);        // 鏡頭畫面是否左右鏡像�
 let cont = null;                             // 持續錄影中的狀態：{ lapse, seg, retryAt }
 let dets = [], activeZones = new Set(), lastDetect = 0;
 let clips = [], clipSeq = 0;
-const ev = { state:'idle', enteredAt:0, lastIn:0, rec:null, gif:null, carryGif:null, zoneNames:new Set(), cooldownUntil:0, face:null };
+const ev = { state:'idle', enteredAt:0, lastIn:0, rec:null, gif:null, carryGif:null, zoneNames:new Set(), cooldownUntil:0 };
 let resizedAt = -Infinity;        // 最近一次影像尺寸改變的時間
 
 const canvas = $('canvas'), ctx = canvas.getContext('2d'), video = $('video'), stage = $('stage');
 
 /* ---------- 設定綁定 ---------- */
 // 數值欄位的範圍 [最小, 最大]；lapseSec 允許手動輸入小於 60
-const RANGE = { pix:[5,100], area:[0.1,100], pre:[0,30], dwell:[0], post:[0], max:[5], cool:[0], faceSec:[0], seg:[0], lapseMin:[0], lapseSec:[1] };
+const RANGE = { alpha:[0.1,1], pix:[5,100], area:[0.01,100], pre:[0,30], dwell:[0], post:[0], max:[5], cool:[0], seg:[0], lapseMin:[0], lapseSec:[1] };
 function clampSetting(k, v){
   if (!Number.isFinite(v)) return DEF[k];
   const [lo, hi = Infinity] = RANGE[k] || [-Infinity];
@@ -397,25 +386,26 @@ function clampSetting(k, v){
 }
 document.querySelectorAll('[data-k]').forEach(el => {
   const k = el.dataset.k;
+  const shown = () => el.dataset.dec ? Number(S[k]).toFixed(Number(el.dataset.dec)) : S[k];   // data-dec：固定小數位數
   if (el.type === 'number'){
     S[k] = clampSetting(k, parseFloat(S[k]));                        // 之前存過的超範圍值一併修正
-    el.addEventListener('change', () => { el.value = S[k]; });       // 輸入完成後，欄位顯示實際採用的值
+    el.addEventListener('change', () => { el.value = shown(); });     // 輸入完成後，欄位顯示實際採用的值
   }
-  if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k];
+  if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = shown();
   el.addEventListener('input', () => {
     if (el.type === 'checkbox') S[k] = el.checked;
     else if (el.type === 'number' || el.type === 'range') S[k] = clampSetting(k, parseFloat(el.value));
     else S[k] = el.value;
     save('pz.settings', S);
     if (k === 'score') $('scoreVal').textContent = S.score.toFixed(2);
-    if (k === 'faceSec' && S.faceSec > 0) preloadFace();
+    if (k === 'alpha') $('alphaVal').textContent = S.alpha.toFixed(2);
     if (k === 'model' && (detector || detectorLoad)) applyModel().catch(e => log('物體辨識模型載入失敗：' + (e.message || e), 'err'));
     if (k === 'trigger' || k === 'speed') applyTrig();
     if (k === 'trigger'){
       mo.prev = null;
       if (S.trigger === 'person' && monitoring && !detector){
         stopMonitor();
-        log('物體辨識模型未載入，「有人進入」不能使用，監控已停止', 'err');
+        log('物體辨識模型未載入，「人體偵測」不能使用，監控已停止', 'err');
       }
       if (S.trigger === 'cont'){
         if (drawing) setDrawing(false);
@@ -426,6 +416,7 @@ document.querySelectorAll('[data-k]').forEach(el => {
   });
 });
 $('scoreVal').textContent = S.score.toFixed(2);
+$('alphaVal').textContent = S.alpha.toFixed(2);
 function applyTrig(){ Object.assign(document.querySelector('.app').dataset, { trig:S.trigger, speed:S.speed }); }
 applyTrig();
 $('tgToken').value = TG.token;
@@ -596,7 +587,7 @@ $('mic').addEventListener('change', async () => {
   micSel = $('mic').value; save('pz.mic', micSel);
   if (stream) await setupAudio();
   if (cont && !cont.lapse) cutSeg();           // 換音源：接新的一段
-  cutEventRec();                               // 移動錄影／有人進入：同樣接新的一段
+  cutEventRec();                               // 移動錄影／人體偵測：同樣接新的一段
   dropPre();                                   // 預錄中的舊音源一併丟掉
 });
 refreshMics();
@@ -704,7 +695,7 @@ async function useStream(s, kind){
   $('btnMon').disabled = true;
   await Promise.all([
     setupAudio(),
-    applyModel().catch(e => log('物體辨識模型載入失敗（' + (e.message || e) + '），仍可使用移動錄影（不顯示物體名稱），「有人進入」不能使用', 'err'))
+    applyModel().catch(e => log('物體辨識模型載入失敗（' + (e.message || e) + '），仍可使用移動錄影，「人體偵測」不能使用', 'err'))
   ]);
   if (stream === s) $('btnMon').disabled = false;   // 載入期間來源可能已停止
 }
@@ -800,7 +791,7 @@ async function loadDetector(key){
     const fileset = await mp.FilesetResolver.forVisionTasks(MP_BASE + '/wasm');
     const make = delegate => mp.ObjectDetector.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: m.url, delegate },
-      runningMode: 'VIDEO', scoreThreshold: 0.2, maxResults: 20   // 門檻要和滑桿下限一致
+      runningMode: 'VIDEO', scoreThreshold: 0.1, maxResults: 50   // 門檻要和滑桿下限一致
     });
     let next, delegate = 'GPU';
     try { next = await make('GPU'); }
@@ -857,7 +848,7 @@ async function startMonitor(warmup = false){
     const src = stream;
     $('btnMon').disabled = true;
     try { await applyModel(); }                                       // 再試一次
-    catch (e) { log('無法開始監控：物體辨識模型載入失敗（' + (e.message || e) + '）。「有人進入」需要模型，請確認網路後重新整理頁面，或改用「移動錄影」', 'err'); return; }
+    catch (e) { log('無法開始監控：物體辨識模型載入失敗（' + (e.message || e) + '）。「人體偵測」需要模型，請確認網路後重新整理頁面，或改用「移動錄影」', 'err'); return; }
     finally { if (stream === src) $('btnMon').disabled = false; }
     if (stream !== src || monitoring || S.trigger !== 'person') return;
   }
@@ -880,7 +871,6 @@ async function startMonitor(warmup = false){
     loadMb().catch(e => log('影片處理模組載入失敗，無法製作 GIF，預錄長度也可能超過設定值（' + (e.message || e) + '）', 'err'));
     if (!zones.length) log('未設定警示區：整個畫面視為警示區');
     loadGifLib().catch(e => log('GIF 模組載入失敗（' + (e.message || e) + '）', 'err'));
-    if (S.faceSec > 0) preloadFace();
   }
   setPill();
 }
@@ -890,7 +880,7 @@ function stopMonitor(){
   const wasCont = !!cont;
   stopCont();
   dropPre();
-  monitoring = false; dets = []; activeZones = new Set(); mo.prev = null; ev.state = 'idle';
+  monitoring = false; dets = []; mo.boxes = []; activeZones = new Set(); mo.prev = null; ev.state = 'idle';
   syncMonBtn();
   try { wakeLock?.release(); } catch {} wakeLock = null;
   log(wasCont ? '錄影已停止' : '監控已停止');
@@ -938,7 +928,55 @@ document.addEventListener('visibilitychange', async () => {
 const MW = 160;                                   // 變化偵測用的縮圖寬度
 const mc = document.createElement('canvas');
 const mctx = mc.getContext('2d', { willReadFrequently: true });
-const mo = { prev:null, key:'', masks:[], ratio:0 };
+const mo = { prev:null, key:'', masks:[], ratio:0, heat:null, boxes:[] };
+const MOTION_HOLD = 2;      // 變化像素保留幾次偵測（約 0.2 秒），框比較不會閃爍
+const MOTION_JOIN = 3;      // 相距在這個縮圖像素內的變化視為同一個物體
+const MOTION_MIN = 12;      // 變化像素少於此數視為雜訊
+
+// 把變化像素分群，回傳碰到警示區的外接矩形（座標為 0~1 的比例）
+function motionBoxes(cur, prev, W, H){
+  const N = W * H;
+  if (mo.heat?.length !== N) mo.heat = new Uint8Array(N);
+  const heat = mo.heat, wide = new Uint8Array(N), on = new Uint8Array(N);
+  for (let i = 0; i < N; i++){
+    if (Math.abs(cur[i] - prev[i]) >= S.pix) heat[i] = MOTION_HOLD;
+    else if (heat[i]) heat[i]--;
+  }
+  // 膨脹：讓同一物體零碎的邊緣連在一起（先水平、再垂直）
+  for (let i = 0; i < N; i++){
+    if (!heat[i]) continue;
+    const x = i % W;
+    wide.fill(1, i - Math.min(x, MOTION_JOIN), i + Math.min(W - 1 - x, MOTION_JOIN) + 1);
+  }
+  for (let i = 0; i < N; i++){
+    if (!wide[i]) continue;
+    for (let d = -MOTION_JOIN; d <= MOTION_JOIN; d++){
+      const j = i + d * W;
+      if (j >= 0 && j < N) on[j] = 1;
+    }
+  }
+  const boxes = [], stack = [];
+  for (let start = 0; start < N; start++){
+    if (!on[start]) continue;
+    let x0 = W, y0 = H, x1 = 0, y1 = 0, n = 0;
+    const ids = new Set();
+    on[start] = 0; stack.push(start);
+    while (stack.length){
+      const i = stack.pop(), x = i % W, y = (i - x) / W;
+      if (heat[i]){
+        n++;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        for (const { z, m } of mo.masks) if (m[i]) ids.add(z.id);
+      }
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]){
+        if (j >= 0 && j < N && on[j]){ on[j] = 0; stack.push(j); }
+      }
+    }
+    if (n >= MOTION_MIN && ids.size) boxes.push({ x:x0/W, y:y0/H, w:(x1 - x0 + 1)/W, h:(y1 - y0 + 1)/H, ids });
+  }
+  return boxes;
+}
 
 function buildMasks(W, H){
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
@@ -968,7 +1006,7 @@ function motionHits(){
   const key = (zones.length ? zones.map(z => z.id).join(',') : 'full') + '|' + W + 'x' + H;
   if (mo.key !== key){ mo.key = key; mo.masks = buildMasks(W, H); }
   const prev = mo.prev; mo.prev = cur;
-  if (!prev) return hit;
+  if (!prev){ mo.heat = null; mo.boxes = []; return hit; }
   for (const { z, m, n } of mo.masks){
     if (!n) continue;
     let c = 0;
@@ -977,10 +1015,12 @@ function motionHits(){
       hit.add(z.name); activeZones.add(z.id); mo.ratio = Math.max(mo.ratio, c / n);
     }
   }
+  mo.boxes = motionBoxes(cur, prev, W, H);
+  mo.boxes.forEach(b => b.hit = [...b.ids].some(id => activeZones.has(id)));   // 觸發中的警示區用紅框
   return hit;
 }
 
-/* ---------- 「有人進入」判定 ---------- */
+/* ---------- 「人體偵測」判定 ---------- */
 function personHits(W, H){
   const hitNames = new Set(); activeZones = new Set();
   for (const d of dets){
@@ -1006,9 +1046,9 @@ function detectSource(W, H){
 function runDetect(now){
   lastDetect = now;
   const W = canvas.width, H = canvas.height;
-  // 物體辨識：畫面標示名稱；「有人進入」模式也用它判定
+  // 人體辨識只在「人體偵測」模式執行（移動錄影改用畫面變化畫框）
   dets = [];
-  if (detector){
+  if (detector && S.trigger === 'person'){
     let res = null;
     const src = detectSource(W, H);
     const t0 = performance.now();
@@ -1023,7 +1063,7 @@ function runDetect(now){
       const vw = src.videoWidth || src.width || W, vh = src.videoHeight || src.height || H;
       const sx = W / vw, sy = H / vh;
       dets = res.detections
-        .filter(d => d.categories[0] && d.categories[0].score >= S.score && d.categories[0].categoryName !== '???')
+        .filter(d => d.categories[0] && d.categories[0].score >= S.score && (d.categories[0].categoryName || '').toLowerCase() === 'person')   // 只辨識人體
         .map(d => {
           const c = d.categories[0], en = (c.categoryName || '').toLowerCase();
           return { x:d.boundingBox.originX*sx, y:d.boundingBox.originY*sy, w:d.boundingBox.width*sx, h:d.boundingBox.height*sy,
@@ -1031,7 +1071,6 @@ function runDetect(now){
         });
     }
   }
-  trackPersons(now);
   if (S.trigger === 'cont'){ activeZones = new Set(); setPill(); return; }
   const hitNames = S.trigger === 'person' ? personHits(W, H) : motionHits();
   updateEvent(hitNames, now);
@@ -1057,9 +1096,8 @@ function updateEvent(hitNames, now){
 }
 function confirmEvent(){
   ev.state = 'recording';
-  ev.face = S.faceSec > 0 ? startFaceJob(ev.gif?.date || new Date()) : null;
   if (ev.gif){ ev.gif.confirmed = true; ev.gif.zones = [...ev.zoneNames]; }
-  log(S.trigger === 'person' ? `警示：有人進入 ${[...ev.zoneNames].join('、')}，開始錄影` : `警示：${[...ev.zoneNames].join('、')} 移動錄影，開始錄影`, 'err');
+  log(S.trigger === 'person' ? `警示：${[...ev.zoneNames].join('、')} 人體偵測，開始錄影` : `警示：${[...ev.zoneNames].join('、')} 移動錄影，開始錄影`, 'err');
 }
 
 /* ---------- 錄影 ---------- */
@@ -1098,7 +1136,7 @@ function startRec(){
   } catch (e) { log('無法開始錄影：' + (e.message || e), 'err'); return false; }
 }
 function stopRecorder(r){ try { if (r.rec.state !== 'inactive') r.rec.stop(); } catch {} }
-// 移動錄影／有人進入：影像尺寸或音源改變時，先收掉目前這段（MediaRecorder 中途改解析度會損壞檔案、換音軌會沒聲音）
+// 移動錄影／人體偵測：影像尺寸或音源改變時，先收掉目前這段（MediaRecorder 中途改解析度會損壞檔案、換音軌會沒聲音）
 function cutEventRec(){
   const r = ev.rec;
   if (!r) return;
@@ -1505,214 +1543,6 @@ $('btnTest').addEventListener('click', async () => {
   catch (e) { log('Telegram 測試失敗：' + (e.message || e), 'err'); }
 });
 
-/* ---------- 人臉截圖與出入紀錄 ---------- */
-const FACE_BASE = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15';
-const FACE_MIN = 40;              // 臉寬（像素）小於此不裁切
-const FACE_MAX = 6;               // 每次事件最多幾張
-const VISIT_KEEP = 100;           // 出入紀錄保留筆數
-
-let visits = [], visitUrls = [], faceLoad = null;   // visits：{ t, files:[{ name, blob, thumb }] }
-let personTracks = [], personSeq = 0;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-// 只用人臉「偵測」模型（約 190 KB），不做任何比對
-function loadFace(){
-  return faceLoad ||= (async () => {
-    log('載入人臉偵測模型中…');
-    const fa = await import(FACE_BASE + '/dist/face-api.esm.js');
-    await fa.tf.ready();
-    await fa.nets.tinyFaceDetector.loadFromUri(FACE_BASE + '/model');
-    const c = document.createElement('canvas'); c.width = c.height = 150;    // 先跑一次，避免第一次觸發時才編譯
-    await fa.detectAllFaces(c, new fa.TinyFaceDetectorOptions({ inputSize:416 }));
-    log(`人臉偵測模型已載入（${fa.tf.getBackend()}）`, 'ok');
-    return fa;
-  })().catch(e => { faceLoad = null; throw e; });
-}
-function preloadFace(){ loadFace().catch(e => log('人臉偵測模型載入失敗（' + (e.message || e) + '），不會裁切人臉', 'err')); }
-
-function iou(a, b){
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-  return w > 0 && h > 0 ? w * h / (a.w * a.h + b.w * b.h - w * h) : 0;
-}
-// 相鄰兩次偵測的人框重疊就視為同一人
-function trackPersons(now){
-  const used = new Set();
-  personTracks = personTracks.filter(t => now - t.at < 1500);
-  for (const d of dets){
-    if (d.cls !== 'person') continue;
-    let best = null, score = 0.2;
-    for (const t of personTracks){
-      if (used.has(t)) continue;
-      const v = iou(d, t.box);
-      if (v > score){ score = v; best = t; }
-    }
-    if (!best) personTracks.push(best = { id: ++personSeq });
-    used.add(best); best.box = d; best.at = now; d.id = best.id;
-  }
-}
-// 目前畫面的原始影格（不含標示與時間）
-function grabFrame(){
-  if (!stream || !video.videoWidth) return null;
-  const c = document.createElement('canvas'); [c.width, c.height] = viewSize();
-  drawVideo(c.getContext('2d'), c.width, c.height);
-  return c;
-}
-function cutCanvas(src, x, y, w, h){
-  const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h);
-  c.getContext('2d').drawImage(src, x, y, w, h, 0, 0, c.width, c.height);
-  return c;
-}
-// 警示區內的人框（去掉重複框）
-function zonePersons(W, H){
-  const polys = (zones.length ? zones : [FULL]).map(z => ({ full:z.full, poly:z.pts.map(p => [p[0]*W, p[1]*H]) }));
-  const list = dets.filter(d => d.cls === 'person' && polys.some(z => z.full || bboxHitsPoly(d, z.poly))).sort((a, b) => b.w*b.h - a.w*a.h);
-  return list.filter((a, i) => !list.slice(0, i).some(b => iou(a, b) > 0.5));
-}
-// TinyFaceDetector 在臉相對畫面太大或太小時會漏抓，所以依序試幾種輸入尺寸，抓到就停
-const CROP_SIZES = [224, 416], FRAME_SIZES = [416, 608, 224, 128];   // 128：臉佔畫面很大時
-async function detectFaces(fa, src, sizes, dx = 0, dy = 0){
-  for (const inputSize of sizes){
-    const res = await fa.detectAllFaces(src, new fa.TinyFaceDetectorOptions({ inputSize, scoreThreshold:0.45 }));
-    if (res.length) return res.map(f => ({ x:f.box.x + dx, y:f.box.y + dy, w:f.box.width, h:f.box.height, score:f.score, pid:0 }));
-  }
-  return [];
-}
-// 臉屬於哪個人框：臉中心落在框內，且最靠近框的上緣中央
-function faceOwner(f, persons){
-  const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
-  let id = 0, best = Infinity;
-  for (const p of persons){
-    if (cx < p.x || cx > p.x + p.w || cy < p.y - f.h || cy > p.y + p.h) continue;
-    const d = Math.abs(cx - p.x - p.w / 2) / p.w + Math.abs(cy - p.y) / p.h;
-    if (d < best){ best = d; id = p.id; }
-  }
-  return id;
-}
-// 先看人框上半部（臉小也找得到）；找不到（靠太近、人框沒框到頭）再看整個畫面
-async function findFaces(fa, frame, persons){
-  if (!persons.length) return detectFaces(fa, frame, FRAME_SIZES);
-  const list = [];
-  for (const p of persons.slice(0, 4)){
-    const x = Math.max(0, p.x - p.w * 0.1), y = Math.max(0, p.y - p.h * 0.05);
-    const w = Math.min(frame.width - x, p.w * 1.2), h = Math.min(frame.height - y, p.h * 0.65);
-    if (w < FACE_MIN || h < FACE_MIN) continue;
-    list.push(...await detectFaces(fa, cutCanvas(frame, x, y, w, h), CROP_SIZES, x, y));
-  }
-  list.sort((a, b) => b.score - a.score);                 // 人框重疊時同一張臉只留一個
-  if (!list.length) list.push(...(await detectFaces(fa, frame, FRAME_SIZES)).filter(f => faceOwner(f, persons)));   // 只收屬於警示區內人框的臉
-  const faces = list.filter((f, i) => !list.slice(0, i).some(g => iou(f, g) > 0.3));
-  faces.forEach(f => f.pid = faceOwner(f, persons));
-  return faces;
-}
-function cropFace(frame, f){
-  const m = f.w * 0.6, x = Math.max(0, f.x - m), y = Math.max(0, f.y - m);
-  return cutCanvas(frame, x, y, Math.min(frame.width - x, f.w + 2*m), Math.min(frame.height - y, f.h + 2*m));
-}
-// 每個人保留最清楚（臉大、分數高）的一張
-function addFaces(job, frame, faces){
-  const now = performance.now(), used = new Set();
-  for (const f of faces){
-    if (f.w < FACE_MIN) continue;
-    const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
-    // 先用人框編號認同一人；沒有人框或編號換掉時，改看臉的位置
-    let track = f.pid ? job.tracks.find(t => !used.has(t) && t.pid === f.pid) : null;
-    track ||= job.tracks.find(t => !used.has(t) && now - t.at < 1000 && Math.hypot(cx - t.cx, cy - t.cy) < Math.max(f.w, t.w) * 0.8);
-    if (!track){
-      if (job.tracks.length >= FACE_MAX) continue;
-      job.tracks.push(track = { best:0, shot:null });
-    }
-    used.add(track);
-    Object.assign(track, { pid:f.pid, cx, cy, w:f.w, at:now });
-    if (f.w * f.score > track.best){ track.best = f.w * f.score; track.shot = cropFace(frame, f); }
-  }
-}
-function startFaceJob(date){
-  const job = { date, tracks:[], samples:0 };
-  runFaceJob(job);
-  return job;
-}
-async function runFaceJob(job){
-  const t0 = performance.now(), windowMs = S.faceSec * 1000;   // 觸發後多久內裁切
-  const live = () => monitoring && ev.face === job && ev.state === 'recording' && performance.now() - t0 < windowMs;
-  try {
-    const fa = await loadFace();
-    while (live()){
-      const frame = grabFrame();
-      if (!frame) break;
-      addFaces(job, frame, await findFaces(fa, frame, zonePersons(frame.width, frame.height)));
-      job.samples++;
-      await sleep(300);
-    }
-  } catch (e) { log('人臉裁切失敗：' + (e.message || e), 'err'); }
-  await saveFaces(job);
-}
-async function saveFaces(job){
-  const files = [];
-  try {
-    for (const t of job.tracks){
-      const name = `iCam_${fmtStamp(job.date)}_${files.length + 1}.jpg`;
-      const blob = await new Promise((res, rej) => t.shot.toBlob(b => b ? res(b) : rej(new Error('截圖失敗')), 'image/jpeg', 0.92));
-      files.push({ name, blob, thumb: thumbOf(t.shot) });
-    }
-  } catch (e) { log('人臉截圖存檔失敗：' + (e.message || e), 'err'); }
-  job.tracks = [];                                        // 釋放暫存影格
-  if (saveDir) files.forEach(writeFaceFile);
-  log(files.length ? `人臉截圖：${files.map(f => f.name).join('、')}` : job.samples ? `這次沒拍到人臉（檢查了 ${job.samples} 張畫面）` : '這次沒拍到人臉：偵測模型還沒載入好', files.length ? 'ok' : 'err');
-  visits.unshift({ t: job.date.getTime(), files });
-  visits.length = Math.min(visits.length, VISIT_KEEP);
-  renderVisits();
-  saveVisits();
-}
-// 和影片一樣排隊寫入指定資料夾
-function writeFaceFile({ name, blob }){
-  const dir = saveDir;
-  dirQueue = dirQueue.then(async () => log(`已存到「${dir.name}」：${await writeToDir(dir, name, blob)}`, 'ok'))
-    .catch(e => log(`寫入「${dir.name}」失敗（${name}）：${e.name || ''} ${e.message || e}。請從「人臉偵測」下載`, 'err'));
-}
-function thumbOf(src){
-  const k = Math.min(1, 112 / Math.max(src.width, src.height));
-  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k));
-  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.8);
-}
-
-/* 出入紀錄：和資料夾設定放在同一個 IndexedDB */
-async function saveVisits(){
-  try { await dirStore('readwrite', st => st.put(visits, 'visits')); }
-  catch (e) { log('儲存出入紀錄失敗：' + (e.message || e), 'err'); }
-}
-async function loadVisits(){
-  try {
-    await dirStore('readwrite', st => st.delete('faces'));   // 舊版登錄的臉部資料已用不到，刪除
-    visits = await dirStore('readonly', st => st.get('visits')) || [];
-  } catch (e) { log('讀取出入紀錄失敗：' + (e.message || e), 'err'); }
-  renderVisits();
-}
-function renderVisits(){
-  const ul = $('visitList'); ul.innerHTML = '';
-  visitUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
-  if (!visits.length){ ul.innerHTML = '<li class="empty">尚無紀錄</li>'; return; }
-  for (const v of visits){
-    const li = document.createElement('li');
-    const g = document.createElement('div'); g.className = 'grow'; g.textContent = fmtTime(new Date(v.t));
-    const files = v.files || (v.thumb ? [{ thumb:v.thumb }] : []);   // 舊版紀錄只有縮圖
-    const box = document.createElement('div'); box.className = files.length ? 'thumbs' : 'sub';
-    if (!files.length) box.textContent = '沒拍到人臉';
-    for (const f of files){
-      const img = document.createElement('img'); img.src = f.thumb; img.alt = f.name || '人臉';
-      if (!f.blob){ box.appendChild(img); continue; }
-      const a = document.createElement('a'); a.download = f.name; a.title = `下載 ${f.name}`;
-      a.href = URL.createObjectURL(f.blob); visitUrls.push(a.href);
-      a.appendChild(img); box.appendChild(a);
-    }
-    g.appendChild(box); li.appendChild(g); ul.appendChild(li);
-  }
-}
-$('btnVisitClear').addEventListener('click', () => {
-  if (!visits.length || !confirm('清除全部出入紀錄？')) return;
-  visits = []; renderVisits(); saveVisits();
-});
-
 /* ---------- 錄影清單 ---------- */
 function renderClips(){
   const ul = $('clipList'); ul.innerHTML = '';
@@ -1789,7 +1619,6 @@ function renderZones(){
 
 /* ---------- 繪製 ---------- */
 // 物體標籤先以不透明畫在暫存畫布，再整塊半透明貼上，底色和文字的透明度才會一致
-const TAG_ALPHA = 0.5;      // 物體標籤的不透明度（越小越透明）
 const tagPad = document.createElement('canvas'), tagCtx = tagPad.getContext('2d');
 function drawOverlay(now){
   const W = canvas.width, H = canvas.height, k = Math.max(W, H) / 1280;
@@ -1797,12 +1626,12 @@ function drawOverlay(now){
   ctx.lineJoin = 'round';
   // 未設定警示區：整個畫面為警示區（虛線邊框）→ 依需求不顯示框線與文字
   // 變化區域（移動錄影模式）→ 依需求不顯示紅色虛線框
-  // 偵測框（不透明度 75%）與標籤（TAG_ALPHA，含文字）
-  ctx.save(); ctx.globalAlpha = 0.75;
+  // 偵測框、移動框與標籤：透明度由「標示透明度」設定（含標籤文字）
+  ctx.save(); ctx.globalAlpha = S.alpha;
   for (const d of dets){
-    const isP = d.cls === 'person';
-    const c = isP ? (d.hit ? '#ff5a5f' : '#3ddc97') : '#4cc2ff';
-    ctx.strokeStyle = c; ctx.lineWidth = (isP ? 3.5 : 2.5) * k; ctx.strokeRect(d.x, d.y, d.w, d.h);
+    if (!d.hit) continue;                            // 只顯示符合警示條件的紅框
+    const c = '#ff5a5f';
+    ctx.strokeStyle = c; ctx.lineWidth = 3.5 * k; ctx.strokeRect(d.x, d.y, d.w, d.h);
     const label = `${d.name} ${Math.round(d.score*100)}%`;
     ctx.save();
     ctx.font = `700 ${lab}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
@@ -1815,9 +1644,15 @@ function drawOverlay(now){
     tagCtx.font = ctx.font; tagCtx.textBaseline = 'middle';
     tagCtx.fillStyle = c; tagCtx.fillRect(0, 0, pw, ph);
     tagCtx.fillStyle = '#04120c'; tagCtx.fillText(label, lab * 0.35, lh / 2);
-    ctx.globalAlpha = TAG_ALPHA;
     ctx.drawImage(tagPad, 0, 0, pw, ph, lx, ly, pw, ph);
     ctx.restore();
+  }
+  if (monitoring && S.trigger === 'motion'){          // 移動的物體只畫框，不顯示名稱
+    ctx.lineWidth = 3.5 * k; ctx.strokeStyle = '#ff5a5f';
+    for (const b of mo.boxes){
+      if (!b.hit) continue;                           // 未達觸發門檻不顯示
+      ctx.strokeRect(b.x * W, b.y * H, b.w * W, b.h * H);
+    }
   }
   ctx.restore();
   // 時間戳記與錄影標示（右下角，字型大小同物體標籤）
@@ -1826,7 +1661,7 @@ function drawOverlay(now){
   ctx.font = `700 ${lab}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; ctx.textBaseline = 'middle';
   const ts = fmtTime(new Date()), tw = ctx.measureText(ts).width, gap = lab * 0.35;
   const bw = tw + gap * 2 + (rec ? lab * 0.95 + ctx.measureText('REC').width : 0), bh = lab * 1.35;
-  const bx = W - bw - 12*k, by = H - bh - 12*k;          // 12k：避開錄影中的紅色外框
+  const bx = W - bw - 12*k, by = H - bh - 12*k;
   ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, by, bw, bh);
   ctx.fillStyle = '#fff'; ctx.fillText(ts, bx + gap, by + bh/2);
   if (rec){
@@ -1864,10 +1699,6 @@ function drawLayer(now){
     lctx.stroke();
     drawing.forEach((p, i) => { lctx.beginPath(); lctx.arc(p[0]*W, p[1]*H, (i ? 5 : 8)*k, 0, 7); lctx.fill(); });
   }
-  // 移動錄影／有人進入的錄影中：最外圍紅色閃框（持續錄影不閃）
-  if (ev.state === 'recording' && Math.floor(now / 400) % 2 === 0){
-    lctx.strokeStyle = '#ff5a5f'; lctx.lineWidth = 8 * k; lctx.strokeRect(4*k, 4*k, W - 8*k, H - 8*k);
-  }
 }
 function loop(now){
   requestAnimationFrame(loop);
@@ -1897,7 +1728,7 @@ function loop(now){
 }
 
 /* ---------- 初始化 ---------- */
-renderZones(); renderClips(); setPill(); syncSourceUi(); syncMonBtn(); syncDirUi(); loadSaveDir(); loadVisits();
+renderZones(); renderClips(); setPill(); syncSourceUi(); syncMonBtn(); syncDirUi(); loadSaveDir();
 requestAnimationFrame(loop);
 log('就緒：按右上角「開始監控／錄影」會自動啟動鏡頭（擷取分頁請先在設定裡按「擷取分頁」）；未設定警示區時，整個畫面都是警示區');
 </script>
