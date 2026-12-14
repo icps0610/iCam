@@ -87,7 +87,6 @@ select:focus,input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .app[data-trig="person"] .only-motion{display:none}
 .app[data-trig="cont"] .only-motion,.app[data-trig="cont"] .only-event{display:none}
 .app:not([data-trig="cont"]) .only-cont{display:none}
-.app:not([data-trig="person"]) .only-person{display:none}
 .app[data-speed="normal"] .only-lapse{display:none}
 .app[data-speed="lapse"] .only-normal{display:none}
 select:disabled,input:disabled{opacity:.45;cursor:not-allowed}
@@ -211,13 +210,13 @@ input[type=range]{width:100%;accent-color:var(--accent)}
             <label class="field only-cont only-lapse"><span>擷取間隔</span><input type="number" data-k="lapseSec" min="60" step="60"><span class="unit">秒</span></label>
             <label class="field only-motion"><span>像素變化門檻（越小越敏感）</span><input type="number" data-k="pix" min="5" max="100" step="5"><span class="unit"></span></label>
             <label class="field only-motion"><span>變化面積（佔警示區）</span><input type="number" data-k="area" data-dec="2" min="0" step="0.5"><span class="unit">%</span></label>
-            <label class="field only-person sel"><span>辨識模型</span>
+            <label class="field only-event sel"><span>辨識模型</span>
               <select id="model" data-k="model">
                 <option value="lite0">Lite0（較快）</option>
                 <option value="lite2">Lite2（較準，較吃效能）</option>
               </select>
             </label>
-            <label class="field only-person range"><span>物體辨識信心門檻</span><input type="range" data-k="score" min="0.1" max="0.95" step="0.05"><b id="scoreVal"></b></label>
+            <label class="field only-event range"><span>物體辨識信心門檻</span><input type="range" data-k="score" min="0.1" max="0.95" step="0.05"><b id="scoreVal"></b></label>
             <label class="field range"><span>標示透明度</span><input type="range" data-k="alpha" min="0.1" max="1" step="0.05"><b id="alphaVal"></b></label>
             <label class="field only-event"><span>持續秒數（0＝立即）</span><input type="number" data-k="dwell" min="0" step="0.5"><span class="unit">秒</span></label>
             <label class="field only-event"><span>觸發前預錄（0＝關）</span><input type="number" data-k="pre" min="0" max="30" step="1"><span class="unit">秒</span></label>
@@ -880,7 +879,7 @@ function stopMonitor(){
   const wasCont = !!cont;
   stopCont();
   dropPre();
-  monitoring = false; dets = []; mo.boxes = []; activeZones = new Set(); mo.prev = null; ev.state = 'idle';
+  monitoring = false; dets = []; mo.boxes = []; mo.objs = []; mo.shapes = []; activeZones = new Set(); mo.prev = null; ev.state = 'idle';
   syncMonBtn();
   try { wakeLock?.release(); } catch {} wakeLock = null;
   log(wasCont ? '錄影已停止' : '監控已停止');
@@ -928,20 +927,27 @@ document.addEventListener('visibilitychange', async () => {
 const MW = 160;                                   // 變化偵測用的縮圖寬度
 const mc = document.createElement('canvas');
 const mctx = mc.getContext('2d', { willReadFrequently: true });
-const mo = { prev:null, key:'', masks:[], ratio:0, heat:null, boxes:[] };
+const mo = { prev:null, key:'', masks:[], ratio:0, heat:null, boxes:[], objs:[], shapes:[] };   // shapes：畫面上要畫的框
 const MOTION_HOLD = 2;      // 變化像素保留幾次偵測（約 0.2 秒），框比較不會閃爍
 const MOTION_JOIN = 3;      // 相距在這個縮圖像素內的變化視為同一個物體
 const MOTION_MIN = 12;      // 變化像素少於此數視為雜訊
+// 移動錄影時用模型框出的物體：只取會移動的類別（人、交通工具、動物），避免把背景家具框出來
+const MOVING_CLS = new Set(['person','bicycle','car','motorcycle','airplane','bus','train','truck','boat','bird','cat','dog','horse','sheep','cow','elephant','bear','zebra','giraffe']);
+const OBJ_MIN_RATIO = 0.03; // 模型框內的變化像素至少佔框面積的比例，才視為「正在移動」
+const OBJ_KEEP_MS = 300;    // 模型短暫漏偵測時，框保留的時間
 
-// 把變化像素分群，回傳碰到警示區的外接矩形（座標為 0~1 的比例）
-function motionBoxes(cur, prev, W, H){
-  const N = W * H;
-  if (mo.heat?.length !== N) mo.heat = new Uint8Array(N);
-  const heat = mo.heat, wide = new Uint8Array(N), on = new Uint8Array(N);
-  for (let i = 0; i < N; i++){
+// 記錄最近有變化的像素
+function updateHeat(cur, prev){
+  if (mo.heat?.length !== cur.length) mo.heat = new Uint8Array(cur.length);
+  const heat = mo.heat;
+  for (let i = 0; i < cur.length; i++){
     if (Math.abs(cur[i] - prev[i]) >= S.pix) heat[i] = MOTION_HOLD;
     else if (heat[i]) heat[i]--;
   }
+}
+// 把變化像素分群，回傳碰到警示區的外接矩形（座標為 0~1 的比例）
+function motionBoxes(heat, W, H){
+  const N = W * H, wide = new Uint8Array(N), on = new Uint8Array(N);
   // 膨脹：讓同一物體零碎的邊緣連在一起（先水平、再垂直）
   for (let i = 0; i < N; i++){
     if (!heat[i]) continue;
@@ -1015,9 +1021,78 @@ function motionHits(){
       hit.add(z.name); activeZones.add(z.id); mo.ratio = Math.max(mo.ratio, c / n);
     }
   }
-  mo.boxes = motionBoxes(cur, prev, W, H);
+  updateHeat(cur, prev);
+  mo.boxes = motionBoxes(mo.heat, W, H);
   mo.boxes.forEach(b => b.hit = [...b.ids].some(id => activeZones.has(id)));   // 觸發中的警示區用紅框
   return hit;
+}
+
+/* ---------- 移動錄影的框：模型框得出的物體用模型框，其餘變化用移動框 ---------- */
+// 0~1 的框換成縮圖上的像素範圍，margin 為向外擴張的像素
+function thumbRect(b, W, H, margin = 0){
+  return {
+    x0: Math.max(0, Math.floor(b.x * W) - margin), x1: Math.min(W, Math.ceil((b.x + b.w) * W) + margin),
+    y0: Math.max(0, Math.floor(b.y * H) - margin), y1: Math.min(H, Math.ceil((b.y + b.h) * H) + margin)
+  };
+}
+function eachPixel(r, W, fn){
+  for (let y = r.y0; y < r.y1; y++)
+    for (let x = r.x0; x < r.x1; x++) fn(y * W + x);
+}
+function countPixels(src, r, W){
+  let n = 0;
+  eachPixel(r, W, i => { if (src[i]) n++; });
+  return n;
+}
+function overlapRatio(a, b){          // 交集佔較小框的比例
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h / Math.min(a.w * a.h, b.w * b.h) : 0;
+}
+// found：模型辨識到的物體（0~1）。回傳要畫的框
+function movingShapes(found, W, H, now){
+  const heat = mo.heat;
+  const left = Uint8Array.from(heat);   // 尚未歸給任何物體的變化（判斷物體有沒有在動）
+  const rest = Uint8Array.from(heat);   // 模型框以外的變化（畫移動框用，扣除範圍略大）
+  const margin = b => Math.max(MOTION_JOIN, Math.round(0.08 * Math.max(b.w * W, b.h * H)));
+  const objs = [];
+  const take = o => {
+    eachPixel(thumbRect(o, W, H), W, i => { left[i] = 0; });
+    eachPixel(thumbRect(o, W, H, margin(o)), W, i => { rest[i] = 0; });
+    objs.push(o);
+  };
+  // 人優先，再依框內變化的密度排序：路人經過停放的車輛時，變化先算給路人
+  const ranked = found.map(b => {
+    const r = thumbRect(b, W, H), area = Math.max(1, (r.x1 - r.x0) * (r.y1 - r.y0));
+    return { b, r, area, density: countPixels(heat, r, W) / area };
+  }).sort((p, q) => (q.b.cls === 'person') - (p.b.cls === 'person') || q.density - p.density);
+  for (const { b, r, area } of ranked){
+    if (countPixels(left, r, W) < Math.max(MOTION_MIN, area * OBJ_MIN_RATIO)) continue;
+    const ids = new Set();
+    eachPixel(r, W, i => { if (heat[i]) for (const { z, m } of mo.masks) if (m[i]) ids.add(z.id); });
+    take({ x:b.x, y:b.y, w:b.w, h:b.h, ids, seen:now });
+  }
+  // 模型這次漏掉、但剛剛才框到且原處仍在動的物體，短暫保留，避免框閃爍
+  for (const o of mo.objs){
+    if (now - o.seen > OBJ_KEEP_MS || objs.some(n => overlapRatio(n, o) > 0.3)) continue;
+    if (countPixels(left, thumbRect(o, W, H), W) >= MOTION_MIN) take(o);
+  }
+  mo.objs = objs;
+  // 貼著物體框的小塊變化（影子、伸出的手腳）視為同一個物體，不另外畫框
+  const others = motionBoxes(rest, W, H).filter(m => !objs.some(o => {
+    const px = 2 * margin(o) / W, py = 2 * margin(o) / H;
+    const near = { x:o.x - px, y:o.y - py, w:o.w + 2 * px, h:o.h + 2 * py };
+    return overlapRatio(near, m) > 0 && m.w * m.h < 0.35 * o.w * o.h;
+  }));
+  return objs.concat(others);
+}
+// 移動偵測決定是否觸發；模型只在觸發時執行，只影響框怎麼畫
+function markMotion(W, H, now, moving){
+  if (!moving){ mo.objs = []; mo.shapes = []; return; }
+  if (!detector){ mo.objs = []; mo.shapes = mo.boxes.filter(b => b.hit); return; }   // 沒有模型：沿用移動框
+  const found = detectObjects(W, H, now, en => MOVING_CLS.has(en))
+    .map(d => ({ x:d.x / W, y:d.y / H, w:d.w / W, h:d.h / H, cls:d.cls }));
+  mo.shapes = movingShapes(found, mc.width, mc.height, now)
+    .filter(b => [...b.ids].some(id => activeZones.has(id)));                        // 只畫觸發中警示區的框
 }
 
 /* ---------- 「人體偵測」判定 ---------- */
@@ -1043,36 +1118,42 @@ function detectSource(W, H){
   drawVideo(dctx, W, H);
   return dc;
 }
+// 執行一次模型辨識，回傳類別符合且達信心門檻的物體（座標為畫布像素）
+function detectObjects(W, H, now, want){
+  let res = null;
+  const src = detectSource(W, H);
+  const t0 = performance.now();
+  try { res = detector.detectForVideo(src, now); } catch (e) { log('偵測錯誤：' + (e.message || e), 'err'); }
+  // 載入模型後取前 20 次的中間值，方便比較兩個模型的速度
+  if (detectTimes && detectTimes.push(performance.now() - t0) === 20){
+    const ms = detectTimes.sort((x, y) => x - y)[10];
+    log(`${MODELS[detectorModel].name} 單次辨識約 ${Math.round(ms)} 毫秒${ms > DETECT_MS ? '，畫面可能卡頓' : ''}`, ms > DETECT_MS ? 'err' : '');
+    detectTimes = null;
+  }
+  if (!res) return [];
+  const vw = src.videoWidth || src.width || W, vh = src.videoHeight || src.height || H;
+  const sx = W / vw, sy = H / vh;
+  return res.detections
+    .filter(d => d.categories[0] && d.categories[0].score >= S.score && want((d.categories[0].categoryName || '').toLowerCase()))
+    .map(d => {
+      const c = d.categories[0], en = (c.categoryName || '').toLowerCase();
+      return { x:d.boundingBox.originX*sx, y:d.boundingBox.originY*sy, w:d.boundingBox.width*sx, h:d.boundingBox.height*sy,
+               score:c.score, cls:en, name: ZH[en] || c.categoryName, hit:false };
+    });
+}
 function runDetect(now){
   lastDetect = now;
   const W = canvas.width, H = canvas.height;
-  // 人體辨識只在「人體偵測」模式執行（移動錄影改用畫面變化畫框）
-  dets = [];
-  if (detector && S.trigger === 'person'){
-    let res = null;
-    const src = detectSource(W, H);
-    const t0 = performance.now();
-    try { res = detector.detectForVideo(src, now); } catch (e) { log('偵測錯誤：' + (e.message || e), 'err'); }
-    // 載入模型後取前 20 次的中間值，方便比較兩個模型的速度
-    if (detectTimes && detectTimes.push(performance.now() - t0) === 20){
-      const ms = detectTimes.sort((x, y) => x - y)[10];
-      log(`${MODELS[detectorModel].name} 單次辨識約 ${Math.round(ms)} 毫秒${ms > DETECT_MS ? '，畫面可能卡頓' : ''}`, ms > DETECT_MS ? 'err' : '');
-      detectTimes = null;
-    }
-    if (res){
-      const vw = src.videoWidth || src.width || W, vh = src.videoHeight || src.height || H;
-      const sx = W / vw, sy = H / vh;
-      dets = res.detections
-        .filter(d => d.categories[0] && d.categories[0].score >= S.score && (d.categories[0].categoryName || '').toLowerCase() === 'person')   // 只辨識人體
-        .map(d => {
-          const c = d.categories[0], en = (c.categoryName || '').toLowerCase();
-          return { x:d.boundingBox.originX*sx, y:d.boundingBox.originY*sy, w:d.boundingBox.width*sx, h:d.boundingBox.height*sy,
-                   score:c.score, cls:en, name: ZH[en] || c.categoryName, hit:false };
-        });
-    }
-  }
+  dets = [];                                          // 只有「人體偵測」使用（畫框並標名稱）
   if (S.trigger === 'cont'){ activeZones = new Set(); setPill(); return; }
-  const hitNames = S.trigger === 'person' ? personHits(W, H) : motionHits();
+  let hitNames;
+  if (S.trigger === 'person'){
+    if (detector) dets = detectObjects(W, H, now, en => en === 'person');   // 只辨識人體
+    hitNames = personHits(W, H);
+  } else {
+    hitNames = motionHits();
+    markMotion(W, H, now, hitNames.size > 0);
+  }
   updateEvent(hitNames, now);
 }
 
@@ -1655,10 +1736,7 @@ function drawOverlay(now){
   }
   if (monitoring && S.trigger === 'motion'){          // 移動的物體只畫框，不顯示名稱
     ctx.lineWidth = 3.5 * k; ctx.strokeStyle = '#ff5a5f';
-    for (const b of mo.boxes){
-      if (!b.hit) continue;                           // 未達觸發門檻不顯示
-      ctx.strokeRect(b.x * W, b.y * H, b.w * W, b.h * H);
-    }
+    for (const b of mo.shapes) ctx.strokeRect(b.x * W, b.y * H, b.w * W, b.h * H);
   }
   ctx.restore();
   // 時間戳記與錄影標示（右下角，字型大小同物體標籤）
